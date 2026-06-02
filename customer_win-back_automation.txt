@@ -1,0 +1,55 @@
+Customer_win-back_automation
+
+1. OAuth Installation
+2. Store shop & access token
+3. Initial customer sync
+4. Register webhooks:
+   - orders/create
+   - customers/create
+   - customers/update
+   - app/uninstalled
+
+5. Customer table:
+   - customer_id
+   - email
+   - total_orders
+   - total_spent
+   - last_order_date
+   - customer_type
+
+6. orders/create webhook:
+   - update last_order_date
+   - update total_orders
+   - recalculate customer_type
+
+7. Customer Page:
+   - All
+   - VIP
+   - Regular
+   - New
+
+8. Template Builder:
+   - VIP Template
+   - Regular Template
+   - New Template
+   - Dynamic placeholders
+   - Test Email
+
+9. Campaign Settings:
+   - VIP → 90 days
+   - Regular → 45 days
+   - New → 30 days
+
+10. Daily Cron:
+    - Find inactive customers
+    - Check campaign_logs
+    - Send email
+    - Save log
+
+11. Dashboard:
+    - Customer stats
+    - Email stats
+
+12. app/uninstalled webhook
+
+
