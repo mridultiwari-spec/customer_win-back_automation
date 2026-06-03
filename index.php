@@ -55,7 +55,49 @@ if (!$data) {
         ':status' => 'active'
     ));
 }
-
+function areWebhooksRegistered($pdo, $shop) {
+    try {
+        $stmt = $pdo->prepare("SELECT COUNT(*) as count FROM shop_webhooks WHERE shop = :shop AND status = 'active'");
+        $stmt->execute(array(':shop' => $shop));
+        $result = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $result['count'] >= 5;
+    } catch (Exception $e) {
+        return false;
+    }
+}
+function registerShopifyWebhook($shop, $access_token, $topic, $address) {
+    $query = array(
+        'webhook' => array(
+            'topic' => $topic,
+            'address' => $address,
+            'format' => 'json'
+        )
+    );
+    
+    $data = json_encode($query);
+    $url = "https://{$shop}/admin/api/2024-01/webhooks.json";
+    
+    $ch = curl_init();
+    curl_setopt($ch, CURLOPT_URL, $url);
+    curl_setopt($ch, CURLOPT_POST, 1);
+    curl_setopt($ch, CURLOPT_POSTFIELDS, $data);
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_HTTPHEADER, array(
+        "Content-Type: application/json",
+        "X-Shopify-Access-Token: " . $access_token
+    ));
+    
+    $result = curl_exec($ch);
+    $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    
+    if ($http_code == 201) {
+        $response = json_decode($result, true);
+        return array('success' => true, 'webhook_id' => $response['webhook']['id']);
+    }
+    
+    return array('success' => false, 'error' => "HTTP Code: " . $http_code);
+}
 if (isset($_GET['bootstrap_token']) && $_GET['bootstrap_token'] == '1') {
     header('Content-Type: application/json');
     try {
@@ -98,7 +140,62 @@ if (isset($_GET['bootstrap_token']) && $_GET['bootstrap_token'] == '1') {
     }
     exit;
 }
-
+try {
+    if (!areWebhooksRegistered($pdo, $shop)) {
+        
+        $webhookSessionToken = get_bearer_token_php53();
+        $tokenResult = get_valid_shop_access_token_php53(
+            $pdo, 
+            'shops', 
+            $shop, 
+            $api_key, 
+            $api_secret, 
+            $webhookSessionToken, 
+            false
+        );
+        
+        if ($tokenResult['success']) {
+            $access_token = $tokenResult['access_token'];
+            $webhook_base_url = rtrim($app_url, '/');
+            
+            $webhooks = array(
+                'orders/create' => $webhook_base_url . '/webhooks/orders_create.php',
+                'customers/create' => $webhook_base_url . '/webhooks/customers_create.php',
+                'customers/update' => $webhook_base_url . '/webhooks/customers_update.php',
+                //'orders/update' => $webhook_base_url . '/webhooks/orders_update.php',
+                'orders/cancelled' => $webhook_base_url . '/webhooks/orders_cancelled.php'
+            );
+            
+            foreach ($webhooks as $topic => $address) {
+               
+                $stmt = $pdo->prepare("SELECT id FROM shop_webhooks WHERE shop = :shop AND topic = :topic AND status = 'active'");
+                $stmt->execute(array(':shop' => $shop, ':topic' => $topic));
+                
+                if (!$stmt->fetch()) {
+                    
+                    $result = registerShopifyWebhook($shop, $access_token, $topic, $address);
+                    
+                    if ($result['success']) {
+                       
+                        $stmt = $pdo->prepare("INSERT INTO shop_webhooks (shop, topic, webhook_id, address, status, registered_at) 
+                                               VALUES (:shop, :topic, :webhook_id, :address, 'active', NOW())");
+                        $stmt->execute(array(
+                            ':shop' => $shop,
+                            ':topic' => $topic,
+                            ':webhook_id' => $result['webhook_id'],
+                            ':address' => $address
+                        ));
+                        error_log("Webhook registered: {$topic} for {$shop}");
+                    } else {
+                        error_log("Failed to register webhook {$topic} for {$shop}: " . $result['error']);
+                    }
+                }
+            }
+        }
+    }
+} catch (Exception $e) {
+    error_log("Webhook registration error: " . $e->getMessage());
+}
 $totalCustomers = 0;
 $vipCount = 0;
 $regularCount = 0;
@@ -132,6 +229,8 @@ try {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="shopify-api-key" content="<?php echo htmlspecialchars($api_key, ENT_QUOTES, 'UTF-8'); ?>">
+    <script src="https://cdn.shopify.com/shopifycloud/app-bridge.js"></script>
     <title>Customer Win-Back Automation</title>
     <link rel="stylesheet" href="<?php echo htmlspecialchars($app_url, ENT_QUOTES, 'UTF-8'); ?>/assets/css/index.css">
 </head>
@@ -191,9 +290,9 @@ try {
             <div class="customer-card">
                 <div class="customer-filters">
                     <button class="filter-btn active" data-filter="all">All</button>
-                    <button class="filter-btn" data-filter="vip">VIP (10+ orders)</button>
-                    <button class="filter-btn" data-filter="regular">Regular (3-9 orders)</button>
-                    <button class="filter-btn" data-filter="new">New (1-2 orders)</button>
+                    <button class="filter-btn" data-filter="vip">VIP</button>
+                    <button class="filter-btn" data-filter="regular">Regular</button>
+                    <button class="filter-btn" data-filter="new">New</button>
                 </div>
                 <div id="customerTable">
                     <?php if ($totalCustomers == 0): ?>
@@ -216,24 +315,21 @@ try {
             </div>
 
             <div class="template-container" style="display: grid; grid-template-columns: 1fr 300px; gap: 24px;">
-                <!-- Left Panel - Form -->
                 <div class="customer-card">
                     <div style="padding: 20px;">
                         <div id="templateMessage"
                             style="display: none; margin-bottom: 20px; padding: 12px; border-radius: 6px;"></div>
-
-                        <!-- Template Type Selector -->
                         <div
                             style="margin-bottom: 24px; display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap;">
                             <div style="display: flex; gap: 12px;">
                                 <button class="template-type-btn active" data-template-type="vip"
-                                    style="padding: 8px 20px; background: #5c6ac4; color: white; border: none; border-radius: 6px; cursor: pointer;">👑
+                                    style="padding: 8px 20px; background: #5c6ac4; color: white; border: none; border-radius: 6px; cursor: pointer;">
                                     VIP Template</button>
                                 <button class="template-type-btn" data-template-type="regular"
-                                    style="padding: 8px 20px; background: white; color: #202223; border: 1px solid #c9cccf; border-radius: 6px; cursor: pointer;">⭐
+                                    style="padding: 8px 20px; background: white; color: #202223; border: 1px solid #c9cccf; border-radius: 6px; cursor: pointer;">
                                     Regular Template</button>
                                 <button class="template-type-btn" data-template-type="new"
-                                    style="padding: 8px 20px; background: white; color: #202223; border: 1px solid #c9cccf; border-radius: 6px; cursor: pointer;">🌱
+                                    style="padding: 8px 20px; background: white; color: #202223; border: 1px solid #c9cccf; border-radius: 6px; cursor: pointer;">
                                     New Template</button>
                             </div>
                             <div class="template-status" style="display: flex; align-items: center; gap: 12px;">
@@ -244,8 +340,6 @@ try {
                                 </label>
                             </div>
                         </div>
-
-                        <!-- Form Fields -->
                         <div class="editor-group" style="margin-bottom: 20px;">
                             <label
                                 style="display: block; font-size: 13px; font-weight: 500; margin-bottom: 8px;">Subject
@@ -278,8 +372,6 @@ try {
                         </div>
                     </div>
                 </div>
-
-                <!-- Right Panel - Variables -->
                 <div class="customer-card">
                     <div style="padding: 20px;">
                         <h3 style="font-size: 16px; font-weight: 600; margin-bottom: 16px;">📋 Available Variables</h3>
@@ -339,7 +431,7 @@ try {
 
                         <div style="margin-top: 20px; padding: 12px; background: #eaf4ff; border-radius: 6px;">
                             <p style="font-size: 12px; color: #2c6e9e; margin: 0;">
-                                💡 <strong>Tip:</strong> Click on any variable above to insert it at the cursor position
+                                <strong>Tip:</strong> Click on any variable above to insert it at the cursor position
                                 in the message field.
                             </p>
                         </div>
@@ -353,9 +445,118 @@ try {
                 <h1 class="section-title">Campaign Settings</h1>
                 <p class="section-description">Configure when to send win-back emails to different customer segments</p>
             </div>
+            <div class="customer-card" style="margin-bottom: 24px;">
+                <div style="padding: 20px;">
+                    <h3 style="font-size: 16px; font-weight: 600; margin-bottom: 16px;">Customer Segmentation Rules
+                    </h3>
+                    <p style="font-size: 13px; color: #5c5f62; margin-bottom: 20px;">Define how customers are classified
+                        into VIP, Regular, and New segments</p>
 
+                    <div id="segmentationMessage"
+                        style="display: none; margin-bottom: 20px; padding: 12px; border-radius: 6px;"></div>
+                    <div id="reSyncNotification"
+                        style="display: none; margin-bottom: 20px; padding: 15px; border-radius: 6px; background: #eaf4ff; border: 1px solid #2c6e9e;">
+                        <div
+                            style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
+                            <div>
+                                <strong style="color: #2c6e9e;">Segmentation Rules Updated!</strong>
+                                <p style="margin: 5px 0 0 0; font-size: 13px; color: #5c5f62;">Customer categories need
+                                    to be recalculated based on new rules.</p>
+                            </div>
+                            <button class="btn-primary" id="reSyncBtn" style="background: #2c6e9e;">
+                                Re-sync Customers Now
+                            </button>
+                        </div>
+                    </div>
+                    <div style="display: flex; gap: 12px; margin-bottom: 24px; border-bottom: 1px solid #e1e3e5;">
+                        <button class="segmentation-tab-btn active" data-segmentation-type="orders"
+                            style="padding: 10px 20px; background: none; border: none; cursor: pointer; font-size: 14px; font-weight: 500; color: #2c6e9e; border-bottom: 2px solid #2c6e9e;">
+                            Based on Number of Orders
+                        </button>
+                        <button class="segmentation-tab-btn" data-segmentation-type="amount"
+                            style="padding: 10px 20px; background: none; border: none; cursor: pointer; font-size: 14px; font-weight: 500; color: #5c5f62; border-bottom: 2px solid transparent;">
+                            Based on Total Spent Amount
+                        </button>
+                    </div>
+                    <div id="ordersBasedForm" class="segmentation-form">
+                        <div class="setting-row"
+                            style="display: flex; justify-content: space-between; align-items: center; padding: 16px 0; border-bottom: 1px solid #e1e3e5;">
+                            <div>
+                                <h4 style="margin-bottom: 4px;">VIP Customers</h4>
+                                <p style="font-size: 12px; color: #5c5f62;">Customers with minimum orders</p>
+                            </div>
+                            <div class="setting-value">
+                                <input type="number" id="vipMinOrders" min="1" max="100" value="0"
+                                    style="width: 100px; padding: 6px; border: 1px solid #c9cccf; border-radius: 4px;">
+                                <span>+ orders</span>
+                            </div>
+                        </div>
+
+                        <div class="setting-row"
+                            style="display: flex; justify-content: space-between; align-items: center; padding: 16px 0;">
+                            <div>
+                                <h4 style="margin-bottom: 4px;">Regular Customers</h4>
+                                <p style="font-size: 12px; color: #5c5f62;">Customers with minimum orders (VIP threshold
+                                    - 1)</p>
+                            </div>
+                            <div class="setting-value">
+                                <input type="number" id="regularMinOrders" min="1" max="99" value="0"
+                                    style="width: 100px; padding: 6px; border: 1px solid #c9cccf; border-radius: 4px;">
+                                <span>+ orders</span>
+                            </div>
+                        </div>
+
+                        <div style="margin-top: 24px; text-align: right;">
+                            <button class="btn-primary" id="saveOrdersSegmentationBtn">Save Order-Based Rules</button>
+                        </div>
+                    </div>
+                    <div id="amountBasedForm" class="segmentation-form" style="display: none;">
+                        <div class="setting-row"
+                            style="display: flex; justify-content: space-between; align-items: center; padding: 16px 0; border-bottom: 1px solid #e1e3e5;">
+                            <div>
+                                <h4 style="margin-bottom: 4px;">VIP Customers</h4>
+                                <p style="font-size: 12px; color: #5c5f62;">Customers with minimum total spent</p>
+                            </div>
+                            <div class="setting-value">
+                                <span>$</span>
+                                <input type="number" id="vipMinAmount" min="0" step="0.01" value="0.00"
+                                    style="width: 120px; padding: 6px; border: 1px solid #c9cccf; border-radius: 4px;">
+                            </div>
+                        </div>
+
+                        <div class="setting-row"
+                            style="display: flex; justify-content: space-between; align-items: center; padding: 16px 0;">
+                            <div>
+                                <h4 style="margin-bottom: 4px;">Regular Customers</h4>
+                                <p style="font-size: 12px; color: #5c5f62;">Customers with minimum total spent (VIP
+                                    threshold - 1)</p>
+                            </div>
+                            <div class="setting-value">
+                                <span>$</span>
+                                <input type="number" id="regularMinAmount" min="0" step="0.01" value="100.00"
+                                    style="width: 120px; padding: 6px; border: 1px solid #c9cccf; border-radius: 4px;">
+                            </div>
+                        </div>
+
+                        <div style="margin-top: 24px; text-align: right;">
+                            <button class="btn-primary" id="saveAmountSegmentationBtn">Save Amount-Based Rules</button>
+                        </div>
+                    </div>
+
+                    <div
+                        style="margin-top: 16px; padding: 12px; background: #fafafb; border-radius: 8px; border: 1px solid #e1e3e5;">
+                        <p style="font-size: 12px; color: #5c5f62; margin: 0;">
+                            <strong>Note:</strong> New customers are automatically defined as customers who don't
+                            meet the Regular threshold.
+                            Changes to segmentation rules will update customer classifications on the next sync.
+                        </p>
+                    </div>
+                </div>
+            </div>
             <div class="customer-card">
                 <div style="padding: 20px;">
+                    <h3 style="font-size: 16px; font-weight: 600; margin-bottom: 16px;"> Win-Back Email Timing</h3>
+
                     <div id="settingsMessage"
                         style="display: none; margin-bottom: 20px; padding: 12px; border-radius: 6px;"></div>
 
@@ -363,7 +564,8 @@ try {
                         style="display: flex; justify-content: space-between; align-items: center; padding: 16px 0; border-bottom: 1px solid #e1e3e5;">
                         <div>
                             <h4 style="margin-bottom: 4px;">VIP Customers</h4>
-                            <p style="font-size: 12px; color: #5c5f62;">Customers with 10+ orders</p>
+                            <p style="font-size: 12px; color: #5c5f62;">Customers with high purchase frequency/amount
+                            </p>
                         </div>
                         <div class="setting-value">
                             <span>Send email after</span>
@@ -377,7 +579,7 @@ try {
                         style="display: flex; justify-content: space-between; align-items: center; padding: 16px 0; border-bottom: 1px solid #e1e3e5;">
                         <div>
                             <h4 style="margin-bottom: 4px;">Regular Customers</h4>
-                            <p style="font-size: 12px; color: #5c5f62;">Customers with 3-9 orders</p>
+                            <p style="font-size: 12px; color: #5c5f62;">Customers with moderate purchase history</p>
                         </div>
                         <div class="setting-value">
                             <span>Send email after</span>
@@ -391,7 +593,7 @@ try {
                         style="display: flex; justify-content: space-between; align-items: center; padding: 16px 0;">
                         <div>
                             <h4 style="margin-bottom: 4px;">New Customers</h4>
-                            <p style="font-size: 12px; color: #5c5f62;">Customers with 1-2 orders</p>
+                            <p style="font-size: 12px; color: #5c5f62;">Customers with limited purchase history</p>
                         </div>
                         <div class="setting-value">
                             <span>Send email after</span>
@@ -402,7 +604,7 @@ try {
                     </div>
 
                     <div style="margin-top: 24px; text-align: right;">
-                        <button class="btn-primary" id="saveSettingsBtn">Save Settings</button>
+                        <button class="btn-primary" id="saveSettingsBtn">Save Campaign Settings</button>
                         <button class="btn-secondary" id="resetSettingsBtn" style="margin-left: 10px;">Reset to
                             Default</button>
                     </div>
@@ -422,8 +624,8 @@ try {
         </div>
     </div>
     <script>
-        // Template variables
         var currentTemplateType = 'vip';
+        var rulesChanged = false;
         var templateModified = false;
         var originalTemplate = {
             is_enabled: 1,
@@ -431,11 +633,8 @@ try {
             message: '',
             discount_code: ''
         };
-
-        // Load template from database
         function loadTemplate(templateType) {
             var url = basePath + '/api/save_template.php?shop=' + encodeURIComponent(shopName) + '&template_type=' + templateType;
-
             fetch(url)
                 .then(function (response) { return response.json(); })
                 .then(function (data) {
@@ -452,14 +651,10 @@ try {
                     console.error('Error loading template:', error);
                 });
         }
-
-        // Show toast notification
         function showToast(message, isError) {
-            // Check if Shopify App Bridge is available
             if (typeof Shopify !== 'undefined' && Shopify.toast) {
                 Shopify.toast.show(message, isError);
             } else {
-                // Fallback custom toast
                 var toast = document.createElement('div');
                 toast.className = 'shopify-toast';
                 toast.style.background = isError ? '#d82c0d' : '#1a1c1e';
@@ -470,8 +665,6 @@ try {
                 }, 3000);
             }
         }
-
-        // Insert variable at cursor position
         function insertVariable(variable) {
             var messageField = document.getElementById('templateMessageBody');
             var start = messageField.selectionStart;
@@ -482,8 +675,6 @@ try {
             messageField.focus();
             messageField.setSelectionRange(start + variable.length, start + variable.length);
             templateModified = true;
-
-            // Copy to clipboard
             var tempInput = document.createElement('input');
             tempInput.value = variable;
             document.body.appendChild(tempInput);
@@ -493,8 +684,6 @@ try {
 
             showToast('✓ ' + variable + ' copied successfully!', false);
         }
-
-        // Save template
         function saveTemplate() {
             var isEnabled = document.getElementById('templateEnabled').checked ? 1 : 0;
             var subject = document.getElementById('templateSubject').value.trim();
@@ -539,14 +728,10 @@ try {
                     showToast('Error saving template: ' + error.message, true);
                 });
         }
-
-        // Preview email
         function previewTemplate() {
             var subject = document.getElementById('templateSubject').value;
             var message = document.getElementById('templateMessageBody').value;
             var discountCode = document.getElementById('discountCode').value;
-
-            // Create preview modal
             var modalHtml = '<div id="previewModal" style="position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); z-index: 1000; display: flex; align-items: center; justify-content: center;">' +
                 '<div style="background: white; border-radius: 12px; width: 90%; max-width: 600px; max-height: 80vh; overflow: auto;">' +
                 '<div style="padding: 20px; border-bottom: 1px solid #e1e3e5; display: flex; justify-content: space-between; align-items: center;">' +
@@ -574,8 +759,6 @@ try {
                 }
             });
         }
-
-        // Track template changes
         function trackTemplateChanges() {
             var enabledCheckbox = document.getElementById('templateEnabled');
             var subjectInput = document.getElementById('templateSubject');
@@ -600,8 +783,6 @@ try {
             messageTextarea.addEventListener('input', checkChanges);
             discountInput.addEventListener('input', checkChanges);
         }
-
-        // Template type switcher
         function attachTemplateTypeSwitcher() {
             var typeBtns = document.querySelectorAll('.template-type-btn');
             for (var i = 0; i < typeBtns.length; i++) {
@@ -624,8 +805,6 @@ try {
                 });
             }
         }
-
-        // Attach variable click handlers
         function attachVariableHandlers() {
             var variables = document.querySelectorAll('.variable-item');
             for (var i = 0; i < variables.length; i++) {
@@ -636,8 +815,6 @@ try {
                 });
             }
         }
-
-        // Template event listeners
         var saveTemplateBtn = document.getElementById('saveTemplateBtn');
         if (saveTemplateBtn) {
             saveTemplateBtn.addEventListener('click', saveTemplate);
@@ -687,6 +864,293 @@ try {
                     loadSettings();
                 }
             });
+        }
+        var segmentationModified = false;
+        var currentSegmentationType = 'orders';
+        var originalSegmentation = {
+            segmentation_type: 'orders',
+            vip_min_orders: 10,
+            regular_min_orders: 3,
+            vip_min_amount: 500.00,
+            regular_min_amount: 100.00
+        };
+        function loadSegmentationRules() {
+            var url = basePath + '/api/save_segmentation_rules.php?shop=' + encodeURIComponent(shopName);
+
+            fetch(url)
+                .then(function (response) { return response.json(); })
+                .then(function (data) {
+                    if (data.success && data.rules) {
+                        originalSegmentation = data.rules;
+                        currentSegmentationType = data.rules.segmentation_type;
+                        document.getElementById('vipMinOrders').value = data.rules.vip_min_orders;
+                        document.getElementById('regularMinOrders').value = data.rules.regular_min_orders;
+                        document.getElementById('vipMinAmount').value = data.rules.vip_min_amount;
+                        document.getElementById('regularMinAmount').value = data.rules.regular_min_amount;
+                        showSegmentationTab(currentSegmentationType);
+                        segmentationModified = false;
+                    }
+                })
+                .catch(function (error) {
+                    console.error('Error loading segmentation rules:', error);
+                });
+        }
+        function showSegmentationTab(segmentationType) {
+            var ordersForm = document.getElementById('ordersBasedForm');
+            var amountForm = document.getElementById('amountBasedForm');
+            var tabs = document.querySelectorAll('.segmentation-tab-btn');
+
+            if (segmentationType === 'orders') {
+                if (ordersForm) ordersForm.style.display = 'block';
+                if (amountForm) amountForm.style.display = 'none';
+                currentSegmentationType = 'orders';
+                for (var i = 0; i < tabs.length; i++) {
+                    if (tabs[i].dataset.segmentationType === 'orders') {
+                        tabs[i].classList.add('active');
+                        tabs[i].style.color = '#2c6e9e';
+                        tabs[i].style.borderBottom = '2px solid #2c6e9e';
+                    } else {
+                        tabs[i].classList.remove('active');
+                        tabs[i].style.color = '#5c5f62';
+                        tabs[i].style.borderBottom = '2px solid transparent';
+                    }
+                }
+            } else {
+                if (ordersForm) ordersForm.style.display = 'none';
+                if (amountForm) amountForm.style.display = 'block';
+                currentSegmentationType = 'amount';
+                for (var i = 0; i < tabs.length; i++) {
+                    if (tabs[i].dataset.segmentationType === 'amount') {
+                        tabs[i].classList.add('active');
+                        tabs[i].style.color = '#2c6e9e';
+                        tabs[i].style.borderBottom = '2px solid #2c6e9e';
+                    } else {
+                        tabs[i].classList.remove('active');
+                        tabs[i].style.color = '#5c5f62';
+                        tabs[i].style.borderBottom = '2px solid transparent';
+                    }
+                }
+            }
+        }
+        function showSegmentationMessage(message, isError) {
+            var messageDiv = document.getElementById('segmentationMessage');
+            if (messageDiv) {
+                messageDiv.style.display = 'block';
+                messageDiv.style.background = isError ? '#fef3e9' : '#e9f5ef';
+                messageDiv.style.border = isError ? '1px solid #f6b26b' : '1px solid #56ad6a';
+                messageDiv.style.color = isError ? '#946600' : '#2c6e2f';
+                messageDiv.innerHTML = (isError ? '❌ ' : '✅ ') + message;
+
+                setTimeout(function () {
+                    messageDiv.style.display = 'none';
+                }, 3000);
+            }
+        }
+        function saveOrdersSegmentation() {
+            var vipMinOrders = parseInt(document.getElementById('vipMinOrders').value);
+            var regularMinOrders = parseInt(document.getElementById('regularMinOrders').value);
+            if (vipMinOrders <= regularMinOrders) {
+                showSegmentationMessage('VIP minimum orders must be greater than Regular minimum orders', true);
+                return;
+            }
+            if (vipMinOrders < 1 || regularMinOrders < 1) {
+                showSegmentationMessage('Minimum orders must be at least 1', true);
+                return;
+            }
+            var rulesData = {
+                segmentation_type: 'orders',
+                vip_min_orders: vipMinOrders,
+                regular_min_orders: regularMinOrders,
+                vip_min_amount: parseFloat(document.getElementById('vipMinAmount').value),
+                regular_min_amount: parseFloat(document.getElementById('regularMinAmount').value)
+            };
+            saveSegmentationRulesToServer(rulesData, 'orders');
+        }
+        function saveAmountSegmentation() {
+            var vipMinAmount = parseFloat(document.getElementById('vipMinAmount').value);
+            var regularMinAmount = parseFloat(document.getElementById('regularMinAmount').value);
+            if (vipMinAmount <= regularMinAmount) {
+                showSegmentationMessage('VIP minimum amount must be greater than Regular minimum amount', true);
+                return;
+            }
+            if (vipMinAmount < 0 || regularMinAmount < 0) {
+                showSegmentationMessage('Minimum amount cannot be negative', true);
+                return;
+            }
+            var rulesData = {
+                segmentation_type: 'amount',
+                vip_min_orders: parseInt(document.getElementById('vipMinOrders').value),
+                regular_min_orders: parseInt(document.getElementById('regularMinOrders').value),
+                vip_min_amount: vipMinAmount,
+                regular_min_amount: regularMinAmount
+            };
+            saveSegmentationRulesToServer(rulesData, 'amount');
+        }
+        function saveSegmentationRulesToServer(rulesData, type) {
+            var url = basePath + '/api/save_segmentation_rules.php?shop=' + encodeURIComponent(shopName);
+            var saveBtn = (type === 'orders') ? document.getElementById('saveOrdersSegmentationBtn') : document.getElementById('saveAmountSegmentationBtn');
+            var originalText = saveBtn.innerHTML;
+            saveBtn.innerHTML = 'Saving...';
+            saveBtn.disabled = true;
+
+            fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(rulesData)
+            })
+                .then(function (response) { return response.json(); })
+                .then(function (data) {
+                    saveBtn.innerHTML = originalText;
+                    saveBtn.disabled = false;
+
+                    if (data.success) {
+                        originalSegmentation = rulesData;
+                        currentSegmentationType = type;
+                        segmentationModified = false;
+                        showSegmentationMessage(data.message, false);
+
+                        var rulesChangedFlag = false;
+
+                        if (type === 'orders') {
+                            if (parseInt(rulesData.vip_min_orders) !== originalSegmentation.vip_min_orders ||
+                                parseInt(rulesData.regular_min_orders) !== originalSegmentation.regular_min_orders) {
+                                rulesChangedFlag = true;
+                            }
+                        } else {
+                            if (parseFloat(rulesData.vip_min_amount) !== parseFloat(originalSegmentation.vip_min_amount) ||
+                                parseFloat(rulesData.regular_min_amount) !== parseFloat(originalSegmentation.regular_min_amount)) {
+                                rulesChangedFlag = true;
+                            }
+                        }
+                        if (rulesData.segmentation_type !== originalSegmentation.segmentation_type) {
+                            rulesChangedFlag = true;
+                        }
+                        if (rulesChangedFlag) {
+                            showReSyncNotification(true);
+                            rulesChanged = true;
+                        }
+                    } else {
+                        showSegmentationMessage(data.message, true);
+                    }
+                })
+                .catch(function (error) {
+                    saveBtn.innerHTML = originalText;
+                    saveBtn.disabled = false;
+                    showSegmentationMessage('Error saving segmentation rules: ' + error.message, true);
+                });
+        }
+        var reSyncBtn = document.getElementById('reSyncBtn');
+        if (reSyncBtn) {
+            reSyncBtn.addEventListener('click', reSyncCustomers);
+        }
+        function checkIfReSyncNeeded() {
+            var url = basePath + '/api/check_segmentation_sync.php?shop=' + encodeURIComponent(shopName);
+
+            fetch(url)
+                .then(function (response) { return response.json(); })
+                .then(function (data) {
+                    if (data.needs_resync) {
+                        showReSyncNotification(true);
+                        rulesChanged = true;
+                    }
+                })
+                .catch(function (error) {
+                    console.error('Error checking sync status:', error);
+                });
+        }
+
+        function attachSegmentationTabHandlers() {
+            var tabs = document.querySelectorAll('.segmentation-tab-btn');
+            for (var i = 0; i < tabs.length; i++) {
+                var tab = tabs[i];
+                tab.addEventListener('click', function () {
+                    var segmentationType = this.dataset.segmentationType;
+                    showSegmentationTab(segmentationType);
+                });
+            }
+        }
+        function trackSegmentationChanges() {
+            var vipMinOrders = document.getElementById('vipMinOrders');
+            var regularMinOrders = document.getElementById('regularMinOrders');
+            var vipMinAmount = document.getElementById('vipMinAmount');
+            var regularMinAmount = document.getElementById('regularMinAmount');
+
+            if (!vipMinOrders) return;
+
+            function checkSegmentationChanges() {
+                if (currentSegmentationType !== originalSegmentation.segmentation_type ||
+                    parseInt(vipMinOrders.value) !== originalSegmentation.vip_min_orders ||
+                    parseInt(regularMinOrders.value) !== originalSegmentation.regular_min_orders ||
+                    parseFloat(vipMinAmount.value) !== parseFloat(originalSegmentation.vip_min_amount) ||
+                    parseFloat(regularMinAmount.value) !== parseFloat(originalSegmentation.regular_min_amount)) {
+                    segmentationModified = true;
+                } else {
+                    segmentationModified = false;
+                }
+            }
+
+            vipMinOrders.addEventListener('input', checkSegmentationChanges);
+            regularMinOrders.addEventListener('input', checkSegmentationChanges);
+            vipMinAmount.addEventListener('input', checkSegmentationChanges);
+            regularMinAmount.addEventListener('input', checkSegmentationChanges);
+        }
+        var rulesChanged = false;
+        function showReSyncNotification(show) {
+            var notificationDiv = document.getElementById('reSyncNotification');
+            if (notificationDiv) {
+                notificationDiv.style.display = show ? 'block' : 'none';
+            }
+        }
+        function reSyncCustomers() {
+            var reSyncBtn = document.getElementById('reSyncBtn');
+            var originalText = reSyncBtn.innerHTML;
+
+            reSyncBtn.innerHTML = 'Recalculating...';
+            reSyncBtn.classList.add('loading');
+            reSyncBtn.disabled = true;
+
+            var url = basePath + '/api/recalculate_categories.php?shop=' + encodeURIComponent(shopName);
+
+            fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' }
+            })
+                .then(function (response) { return response.json(); })
+                .then(function (data) {
+
+                    reSyncBtn.innerHTML = originalText;
+                    reSyncBtn.classList.remove('loading');
+                    reSyncBtn.disabled = false;
+
+                    if (data.success) {
+                        showSegmentationMessage(
+                            '✅ ' + data.message + ' Updated: VIP: ' + data.details.vip +
+                            ', Regular: ' + data.details.regular + ', New: ' + data.details.new,
+                            false
+                        );
+
+                        showReSyncNotification(false);
+                        rulesChanged = false;
+                        updateDashboardCounts();
+                        if (document.getElementById('customers').classList.contains('active')) {
+                            loadAllCustomers();
+                        }
+                    } else {
+                        showSegmentationMessage('Recalculation failed: ' + data.message, true);
+                    }
+                })
+                .catch(function (error) {
+                    reSyncBtn.innerHTML = originalText;
+                    reSyncBtn.classList.remove('loading');
+                    reSyncBtn.disabled = false;
+                    showSegmentationMessage('Error: ' + error.message, true);
+                });
+        }
+
+        function updateDashboardCounts() {
+            setTimeout(function () {
+                window.location.reload();
+            }, 2000);
         }
         function attachFilterButtons() {
             var filterBtns = document.querySelectorAll('#customers .filter-btn');
@@ -815,14 +1279,12 @@ try {
         }
 
         window.addEventListener('beforeunload', function (e) {
-            if (settingsModified) {
-                var message = 'You have unsaved changes in your campaign settings. Are you sure you want to leave?';
+            if (settingsModified || segmentationModified) {
+                var message = 'You have unsaved changes. Are you sure you want to leave?';
                 e.returnValue = message;
                 return message;
             }
         });
-
-        // Load all customers from database
         function loadAllCustomers() {
             var customerTableDiv = document.getElementById('customerTable');
             customerTableDiv.innerHTML = '<div style="text-align: center; padding: 40px;">Loading all customers...</div>';
@@ -1114,7 +1576,7 @@ try {
 
                     if (data.success) {
                         customerTableDiv.innerHTML = '<div class="empty-state" style="color: #2c6e2f;">' +
-                            '<p>✅ <strong>Sync Complete!</strong></p>' +
+                            '<p><strong>Sync Complete!</strong></p>' +
                             '<p>' + data.message + '</p>' +
                             '<div style="margin-top: 20px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; max-width: 400px; margin-left: auto; margin-right: auto;">' +
                             '<div><strong>Fetched:</strong> ' + data.stats.fetched + '</div>' +
@@ -1140,7 +1602,7 @@ try {
                 .catch(function (error) {
                     clearInterval(interval);
                     customerTableDiv.innerHTML = '<div class="empty-state">' +
-                        '<p>❌ Error: ' + error.message + '</p>' +
+                        '<p>Error: ' + error.message + '</p>' +
                         '<button class="btn-primary" id="retrySync" style="margin-top: 16px;">Retry Sync</button>' +
                         '</div>';
                     var retrySync = document.getElementById('retrySync');
@@ -1173,6 +1635,19 @@ try {
         attachFilterButtons();
         loadSettings();
         trackSettingsChanges();
+        attachSegmentationTabHandlers();
+        loadSegmentationRules();
+        trackSegmentationChanges();
+
+        var saveOrdersBtn = document.getElementById('saveOrdersSegmentationBtn');
+        if (saveOrdersBtn) {
+            saveOrdersBtn.addEventListener('click', saveOrdersSegmentation);
+        }
+
+        var saveAmountBtn = document.getElementById('saveAmountSegmentationBtn');
+        if (saveAmountBtn) {
+            saveAmountBtn.addEventListener('click', saveAmountSegmentation);
+        }
     </script>
 </body>
 

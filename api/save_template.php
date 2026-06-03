@@ -23,7 +23,6 @@ if (!$shop) {
 
 $pdo = getDatabaseConnection();
 
-// POST request - Save template
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $data = json_decode(file_get_contents('php://input'), true);
     
@@ -70,7 +69,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     exit;
 }
 
-// GET request - Load template
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     $template_type = isset($_GET['template_type']) ? $_GET['template_type'] : 'vip';
     
@@ -90,7 +88,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
                 )
             ));
         } else {
-            // Return default values
             $defaults = array();
             if ($template_type == 'vip') {
                 $defaults = array(

@@ -51,5 +51,3 @@ Customer_win-back_automation
     - Email stats
 
 12. app/uninstalled webhook
-
-

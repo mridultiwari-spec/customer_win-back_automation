@@ -171,8 +171,7 @@ if (isset($_GET['embedded']) && $_GET['embedded'] === '1' && !isset($_GET['escap
     echo "<script>window.top.location.href = '" . addslashes($breakoutUrl) . "';</script>";
     exit;
 }
-
-$scopes = 'write_products,read_products';
+$scopes = 'write_products,read_products,read_customers,write_customers,read_orders,write_orders';
 $redirectUri = $app_url . '/install.php';
 // $oauthUrl = 'https://' . $shop . '/admin/oauth/authorize?client_id=' . urlencode($api_key) . 
 //             '&scope=' . urlencode($scopes) . 
