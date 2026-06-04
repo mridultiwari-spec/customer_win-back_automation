@@ -55,7 +55,8 @@ if (!$data) {
         ':status' => 'active'
     ));
 }
-function areWebhooksRegistered($pdo, $shop) {
+function areWebhooksRegistered($pdo, $shop)
+{
     try {
         $stmt = $pdo->prepare("SELECT COUNT(*) as count FROM shop_webhooks WHERE shop = :shop AND status = 'active'");
         $stmt->execute(array(':shop' => $shop));
@@ -65,7 +66,8 @@ function areWebhooksRegistered($pdo, $shop) {
         return false;
     }
 }
-function registerShopifyWebhook($shop, $access_token, $topic, $address) {
+function registerShopifyWebhook($shop, $access_token, $topic, $address)
+{
     $query = array(
         'webhook' => array(
             'topic' => $topic,
@@ -73,10 +75,10 @@ function registerShopifyWebhook($shop, $access_token, $topic, $address) {
             'format' => 'json'
         )
     );
-    
+
     $data = json_encode($query);
     $url = "https://{$shop}/admin/api/2024-01/webhooks.json";
-    
+
     $ch = curl_init();
     curl_setopt($ch, CURLOPT_URL, $url);
     curl_setopt($ch, CURLOPT_POST, 1);
@@ -86,16 +88,16 @@ function registerShopifyWebhook($shop, $access_token, $topic, $address) {
         "Content-Type: application/json",
         "X-Shopify-Access-Token: " . $access_token
     ));
-    
+
     $result = curl_exec($ch);
     $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
     curl_close($ch);
-    
+
     if ($http_code == 201) {
         $response = json_decode($result, true);
         return array('success' => true, 'webhook_id' => $response['webhook']['id']);
     }
-    
+
     return array('success' => false, 'error' => "HTTP Code: " . $http_code);
 }
 if (isset($_GET['bootstrap_token']) && $_GET['bootstrap_token'] == '1') {
@@ -142,22 +144,22 @@ if (isset($_GET['bootstrap_token']) && $_GET['bootstrap_token'] == '1') {
 }
 try {
     if (!areWebhooksRegistered($pdo, $shop)) {
-        
+
         $webhookSessionToken = get_bearer_token_php53();
         $tokenResult = get_valid_shop_access_token_php53(
-            $pdo, 
-            'shops', 
-            $shop, 
-            $api_key, 
-            $api_secret, 
-            $webhookSessionToken, 
+            $pdo,
+            'shops',
+            $shop,
+            $api_key,
+            $api_secret,
+            $webhookSessionToken,
             false
         );
-        
+
         if ($tokenResult['success']) {
             $access_token = $tokenResult['access_token'];
             $webhook_base_url = rtrim($app_url, '/');
-            
+
             $webhooks = array(
                 'orders/create' => $webhook_base_url . '/webhooks/orders_create.php',
                 'customers/create' => $webhook_base_url . '/webhooks/customers_create.php',
@@ -165,18 +167,18 @@ try {
                 //'orders/update' => $webhook_base_url . '/webhooks/orders_update.php',
                 'orders/cancelled' => $webhook_base_url . '/webhooks/orders_cancelled.php'
             );
-            
+
             foreach ($webhooks as $topic => $address) {
-               
+
                 $stmt = $pdo->prepare("SELECT id FROM shop_webhooks WHERE shop = :shop AND topic = :topic AND status = 'active'");
                 $stmt->execute(array(':shop' => $shop, ':topic' => $topic));
-                
+
                 if (!$stmt->fetch()) {
-                    
+
                     $result = registerShopifyWebhook($shop, $access_token, $topic, $address);
-                    
+
                     if ($result['success']) {
-                       
+
                         $stmt = $pdo->prepare("INSERT INTO shop_webhooks (shop, topic, webhook_id, address, status, registered_at) 
                                                VALUES (:shop, :topic, :webhook_id, :address, 'active', NOW())");
                         $stmt->execute(array(
@@ -274,9 +276,46 @@ try {
                 </div>
             </div>
 
-            <div class="customer-card">
-                <div style="padding: 20px; text-align: center; color: #5c5f62;">
-                    Campaign performance charts will appear here
+            <!-- How It Works Section -->
+            <div class="info-card">
+                <div class="info-card-header">
+                    <h3 class="info-card-title">How Win-Back Automation Works</h3>
+                    <p class="info-card-description">Automatically re-engage inactive customers with personalized emails
+                    </p>
+                </div>
+                <div class="steps-container">
+                    <div class="step-item">
+                        <div class="step-number">1</div>
+                        <div class="step-content">
+                            <h4>Customer Sync</h4>
+                            <p>Automatically sync customers from your Shopify store. Customers are categorized as VIP,
+                                Regular, or New based on your segmentation rules.</p>
+                        </div>
+                    </div>
+                    <div class="step-item">
+                        <div class="step-number">2</div>
+                        <div class="step-content">
+                            <h4>Track Inactivity</h4>
+                            <p>Monitor customer purchase activity. When a customer hasn't made a purchase for the
+                                configured number of days, they become eligible for win-back emails.</p>
+                        </div>
+                    </div>
+                    <div class="step-item">
+                        <div class="step-number">3</div>
+                        <div class="step-content">
+                            <h4>Personalized Templates</h4>
+                            <p>Create custom email templates for each customer segment. Use dynamic variables like
+                                {{customer_name}}, {{discount_code}}, and more.</p>
+                        </div>
+                    </div>
+                    <div class="step-item">
+                        <div class="step-number">4</div>
+                        <div class="step-content">
+                            <h4>Automated Sending</h4>
+                            <p>The system checks daily for eligible customers and automatically sends personalized
+                                win-back emails using your SMTP configuration.</p>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -374,10 +413,14 @@ try {
                 </div>
                 <div class="customer-card">
                     <div style="padding: 20px;">
-                        <h3 style="font-size: 16px; font-weight: 600; margin-bottom: 16px;">📋 Available Variables</h3>
-                        <p style="font-size: 12px; color: #5c5f62; margin-bottom: 16px;">Click on any variable to copy
-                            it</p>
-
+                        <h3 style="font-size: 16px; font-weight: 600; margin-bottom: 16px;">Available Variables</h3>
+                        <div style="display: flex; flex-direction: column; gap: 8px;">
+                            <p style="font-size: 12px; color: #2c6e9e; margin: 0;">
+                                <strong>Tip:</strong> Click on any variable above to insert it at the cursor position
+                                in the message field.
+                            </p>
+                        </div>
+                        <div><p></p></div>
                         <div style="display: flex; flex-direction: column; gap: 8px;">
                             <div class="variable-item" data-variable="{{customer_name}}"
                                 style="padding: 10px; background: #f1f2f4; border-radius: 6px; cursor: pointer; font-family: monospace; font-size: 13px; transition: background 0.2s;">
@@ -427,13 +470,6 @@ try {
                                 style="padding: 10px; background: #f1f2f4; border-radius: 6px; cursor: pointer; font-family: monospace; font-size: 13px;">
                                 {{unsubscribe_link}} - Unsubscribe link
                             </div>
-                        </div>
-
-                        <div style="margin-top: 20px; padding: 12px; background: #eaf4ff; border-radius: 6px;">
-                            <p style="font-size: 12px; color: #2c6e9e; margin: 0;">
-                                <strong>Tip:</strong> Click on any variable above to insert it at the cursor position
-                                in the message field.
-                            </p>
                         </div>
                     </div>
                 </div>
@@ -620,6 +656,58 @@ try {
                         </p>
                     </div>
                 </div>
+            </div>
+        </div>
+    </div>
+    <div id="changeCategoryModal" class="modal" style="display: none;">
+        <div class="modal-overlay"></div>
+        <div class="modal-container">
+            <div class="modal-header">
+                <h3 class="modal-title">Change Customer Category</h3>
+                <button class="modal-close" onclick="closeCategoryModal()">×</button>
+            </div>
+            <div class="modal-body">
+                <div id="modalWarningMessage" class="modal-warning" style="display: none;"></div>
+
+                <div class="customer-info-section">
+                    <h4>Customer Information</h4>
+                    <div class="info-row">
+                        <span class="info-label">Name:</span>
+                        <span class="info-value" id="modalCustomerNameDisplay"></span>
+                    </div>
+                    <div class="info-row">
+                        <span class="info-label">Email:</span>
+                        <span class="info-value" id="modalCustomerEmailDisplay"></span>
+                    </div>
+                    <div class="info-row">
+                        <span class="info-label">Current Category:</span>
+                        <span class="info-value" id="modalCurrentCategory"></span>
+                    </div>
+                    <div class="info-row">
+                        <span class="info-label">Total Orders:</span>
+                        <span class="info-value" id="modalTotalOrders"></span>
+                    </div>
+                    <div class="info-row">
+                        <span class="info-label">Total Spent:</span>
+                        <span class="info-value" id="modalTotalSpent"></span>
+                    </div>
+                </div>
+
+                <div class="category-change-section">
+                    <h4>Select New Category</h4>
+                    <div id="categoryButtons" class="category-buttons-container">
+                        <!-- Dynamic buttons will be inserted here -->
+                    </div>
+                </div>
+
+                <div class="warning-box">
+                    <strong>Important Notice:</strong>
+                    <p id="warningText">Changing customer category will affect which win-back emails they receive in the
+                        future.</p>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn-secondary" onclick="closeCategoryModal()">Cancel</button>
             </div>
         </div>
     </div>
@@ -836,6 +924,7 @@ try {
         var totalPages = 1;
         var searchTimeout = null;
         var searchHasFocus = false;
+        var searchResultsCount = 0;
         var settingsModified = false;
         var originalSettings = {
             vip_days: 90,
@@ -1285,6 +1374,236 @@ try {
                 return message;
             }
         });
+        function attachChangeCategoryButtons() {
+            var changeBtns = document.querySelectorAll('.change-category-btn');
+            for (var i = 0; i < changeBtns.length; i++) {
+                changeBtns[i].addEventListener('click', function () {
+                    var customerData = this.dataset.customer;
+                    if (customerData) {
+                        var customer = JSON.parse(customerData);
+                        openCategoryModal(customer);
+                    }
+                });
+            }
+        }
+        function openCategoryModal(customer) {
+            var modal = document.getElementById('changeCategoryModal');
+
+            document.getElementById('modalCustomerNameDisplay').innerHTML = escapeHtml(customer.first_name + ' ' + customer.last_name);
+            document.getElementById('modalCustomerEmailDisplay').innerHTML = escapeHtml(customer.email || 'N/A');
+            document.getElementById('modalCurrentCategory').innerHTML = '<span class="badge ' + getBadgeClass(customer.customer_type) + '">' + customer.customer_type.toUpperCase() + '</span>';
+            document.getElementById('modalTotalOrders').innerHTML = customer.total_orders || 0;
+            document.getElementById('modalTotalSpent').innerHTML = '$' + parseFloat(customer.total_spent || 0).toFixed(2);
+
+            modal.dataset.customerId = customer.id;
+            modal.dataset.currentType = customer.customer_type;
+
+            generateCategoryButtons(customer.customer_type);
+
+            modal.style.display = 'flex';
+        }
+        function getBadgeClass(customerType) {
+            if (customerType === 'vip') return 'badge-vip';
+            if (customerType === 'regular') return 'badge-regular';
+            return 'badge-new';
+        }
+        function generateCategoryButtons(currentType) {
+            var container = document.getElementById('categoryButtons');
+            var warningBox = document.querySelector('.warning-box p');
+            var buttonsHtml = '';
+
+            if (currentType === 'vip') {
+                buttonsHtml += '<button class="category-change-btn regular" data-new-type="regular">⬇️ Demote to Regular Customer</button>';
+                buttonsHtml += '<button class="category-change-btn new" data-new-type="new">⬇️ Demote to New Customer</button>';
+                warningBox.innerHTML = '⚠️ Demoting this customer will change their win-back email timing from VIP (higher threshold) to Regular or New (lower threshold). They will receive emails sooner after becoming inactive.';
+            }
+            else if (currentType === 'regular') {
+                buttonsHtml += '<button class="category-change-btn vip" data-new-type="vip">⬆️ Promote to VIP Customer</button>';
+                buttonsHtml += '<button class="category-change-btn new" data-new-type="new">⬇️ Demote to New Customer</button>';
+                warningBox.innerHTML = '⚠️ Promoting to VIP gives them higher inactivity threshold (more days before win-back email). Demoting to New makes them receive win-back emails sooner.';
+            }
+            else if (currentType === 'new') {
+                buttonsHtml += '<button class="category-change-btn vip" data-new-type="vip">⬆️ Promote to VIP Customer</button>';
+                buttonsHtml += '<button class="category-change-btn regular" data-new-type="regular">⬆️ Promote to Regular Customer</button>';
+                warningBox.innerHTML = '⚠️ Promoting this customer will increase their win-back email threshold (they will wait longer before receiving win-back emails).';
+            }
+
+            container.innerHTML = buttonsHtml;
+            var btns = document.querySelectorAll('.category-change-btn');
+            for (var i = 0; i < btns.length; i++) {
+                btns[i].addEventListener('click', function () {
+                    var newType = this.dataset.newType;
+                    var customerId = document.getElementById('changeCategoryModal').dataset.customerId;
+                    updateCustomerCategory(customerId, newType, currentType);
+                });
+            }
+        }
+        function updateCustomerCategory(customerId, newType, oldType) {
+            var modal = document.getElementById('changeCategoryModal');
+            var warningDiv = document.getElementById('modalWarningMessage');
+            warningDiv.style.display = 'block';
+            warningDiv.innerHTML = '⏳ Updating customer category...';
+            warningDiv.style.background = '#eaf4ff';
+            warningDiv.style.borderColor = '#2c6e9e';
+            warningDiv.style.color = '#2c6e9e';
+            var btns = document.querySelectorAll('.category-change-btn');
+            for (var i = 0; i < btns.length; i++) {
+                btns[i].disabled = true;
+                btns[i].style.opacity = '0.5';
+                btns[i].style.cursor = 'not-allowed';
+            }
+
+            var url = basePath + '/api/update_customer_category.php?shop=' + encodeURIComponent(shopName);
+
+            var requestData = {
+                customer_id: customerId,
+                new_type: newType,
+                old_type: oldType
+            };
+
+            fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(requestData)
+            })
+                .then(function (response) { return response.json(); })
+                .then(function (data) {
+                    if (data.success) {
+                        warningDiv.style.display = 'block';
+                        warningDiv.innerHTML = '✅ ' + data.message;
+                        warningDiv.style.background = '#e9f5ef';
+                        warningDiv.style.borderColor = '#56ad6a';
+                        warningDiv.style.color = '#2c6e2f';
+                        setTimeout(function () {
+                            closeCategoryModal();
+                            showToast('Customer category updated successfully!', false);
+                            loadAllCustomers();
+                            updateDashboardCounts();
+                        }, 1500);
+                    } else {
+                        warningDiv.style.display = 'block';
+                        warningDiv.innerHTML = '❌ ' + data.message;
+                        warningDiv.style.background = '#fef3e9';
+                        warningDiv.style.borderColor = '#f6b26b';
+                        warningDiv.style.color = '#946600';
+                        for (var i = 0; i < btns.length; i++) {
+                            btns[i].disabled = false;
+                            btns[i].style.opacity = '1';
+                        }
+                    }
+                })
+                .catch(function (error) {
+                    warningDiv.style.display = 'block';
+                    warningDiv.innerHTML = '❌ Error: ' + error.message;
+                    warningDiv.style.background = '#fef3e9';
+                    warningDiv.style.borderColor = '#f6b26b';
+                    warningDiv.style.color = '#946600';
+                    for (var i = 0; i < btns.length; i++) {
+                        btns[i].disabled = false;
+                        btns[i].style.opacity = '1';
+                    }
+                });
+        }
+        function closeCategoryModal() {
+            var modal = document.getElementById('changeCategoryModal');
+            modal.style.display = 'none';
+            var warningDiv = document.getElementById('modalWarningMessage');
+            warningDiv.style.display = 'none';
+            warningDiv.innerHTML = '';
+            delete modal.dataset.customerId;
+            delete modal.dataset.currentType;
+        }
+        function attachSearchHandlers() {
+            var searchInput = document.getElementById('searchInput');
+            var clearSearchBtn = document.getElementById('clearSearchBtn');
+            
+            if (searchInput) {
+                // Remove existing event listeners to prevent duplicates
+                var newSearchInput = searchInput.cloneNode(true);
+                searchInput.parentNode.replaceChild(newSearchInput, searchInput);
+                searchInput = newSearchInput;
+                
+                // Set value
+                searchInput.value = currentSearch;
+                
+                if (searchHasFocus) {
+                    searchInput.focus();
+                }
+                
+                // Add input event with debouncing
+                searchInput.addEventListener('input', function(e) {
+                    var searchValue = this.value;
+                    
+                    // Clear previous timeout
+                    if (searchTimeout) {
+                        clearTimeout(searchTimeout);
+                    }
+                    
+                    // Show typing indicator
+                    var clearBtn = document.getElementById('clearSearchBtn');
+                    if (clearBtn) {
+                        clearBtn.innerHTML = '⌛';
+                        clearBtn.style.opacity = '0.7';
+                    }
+                    
+                    // Debounce search
+                    searchTimeout = setTimeout(function() {
+                        currentSearch = searchValue;
+                        currentPage = 1;
+                        searchHasFocus = true;
+                        applyFiltersAndDisplay();
+                        
+                        // Reset clear button
+                        if (clearBtn) {
+                            clearBtn.innerHTML = '✕';
+                            clearBtn.style.opacity = '1';
+                        }
+                    }, 400);
+                });
+                
+                // Add keypress event for Enter key
+                searchInput.addEventListener('keypress', function(e) {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        if (searchTimeout) clearTimeout(searchTimeout);
+                        currentSearch = this.value;
+                        currentPage = 1;
+                        applyFiltersAndDisplay();
+                    }
+                });
+                
+                searchInput.addEventListener('focus', function() {
+                    searchHasFocus = true;
+                    this.style.borderColor = '#2c6e9e';
+                    this.style.boxShadow = '0 0 0 3px rgba(44, 110, 158, 0.1)';
+                });
+                
+                searchInput.addEventListener('blur', function() {
+                    searchHasFocus = false;
+                    this.style.borderColor = '#c9cccf';
+                    this.style.boxShadow = 'none';
+                });
+            }
+            
+            // Handle clear search button
+            if (clearSearchBtn) {
+                var newClearBtn = clearSearchBtn.cloneNode(true);
+                clearSearchBtn.parentNode.replaceChild(newClearBtn, clearSearchBtn);
+                clearSearchBtn = newClearBtn;
+                
+                clearSearchBtn.addEventListener('click', function() {
+                    var searchInput = document.getElementById('searchInput');
+                    if (searchInput) {
+                        searchInput.value = '';
+                        currentSearch = '';
+                        currentPage = 1;
+                        searchHasFocus = true;
+                        applyFiltersAndDisplay();
+                        showToast('Search cleared', false);
+                    }
+                });
+            }
+        }
         function loadAllCustomers() {
             var customerTableDiv = document.getElementById('customerTable');
             customerTableDiv.innerHTML = '<div style="text-align: center; padding: 40px;">Loading all customers...</div>';
@@ -1315,37 +1634,72 @@ try {
         }
         function applyFiltersAndDisplay() {
             var typeFiltered = [];
+            
+            // First apply category filter
             for (var i = 0; i < allCustomers.length; i++) {
                 var customer = allCustomers[i];
                 if (currentFilter === 'all' || customer.customer_type === currentFilter) {
                     typeFiltered.push(customer);
                 }
             }
-
+            
+            // Then apply search filter with improved matching
             if (currentSearch !== '') {
-                var searchLower = currentSearch.toLowerCase();
+                var searchLower = currentSearch.toLowerCase().trim();
                 filteredCustomers = [];
+                searchResultsCount = 0;
+                
                 for (var i = 0; i < typeFiltered.length; i++) {
                     var customer = typeFiltered[i];
-                    var name = (customer.first_name || '') + ' ' + (customer.last_name || '');
-                    name = name.toLowerCase();
+                    
+                    // Create searchable fields
+                    var name = ((customer.first_name || '') + ' ' + (customer.last_name || '')).toLowerCase().trim();
                     var email = (customer.email || '').toLowerCase();
                     var phone = (customer.phone || '').toLowerCase();
-
-                    if (name.indexOf(searchLower) !== -1 ||
-                        email.indexOf(searchLower) !== -1 ||
-                        phone.indexOf(searchLower) !== -1) {
+                    var customerId = (customer.id || '').toString();
+                    var totalOrders = (customer.total_orders || '').toString();
+                    var totalSpent = (customer.total_spent || '').toString();
+                    
+                    // Check if search term matches any field
+                    var matches = false;
+                    
+                    // Exact matches (higher priority)
+                    if (name === searchLower || email === searchLower || phone === searchLower) {
+                        matches = true;
+                    }
+                    // Partial matches
+                    else if (name.indexOf(searchLower) !== -1 || 
+                             email.indexOf(searchLower) !== -1 || 
+                             phone.indexOf(searchLower) !== -1 ||
+                             customerId.indexOf(searchLower) !== -1 ||
+                             totalOrders.indexOf(searchLower) !== -1 ||
+                             totalSpent.indexOf(searchLower) !== -1) {
+                        matches = true;
+                    }
+                    // Search by individual name parts (first name or last name)
+                    else if (searchLower.indexOf(' ') === -1) {
+                        var firstName = (customer.first_name || '').toLowerCase();
+                        var lastName = (customer.last_name || '').toLowerCase();
+                        if (firstName.indexOf(searchLower) !== -1 || lastName.indexOf(searchLower) !== -1) {
+                            matches = true;
+                        }
+                    }
+                    
+                    if (matches) {
                         filteredCustomers.push(customer);
+                        searchResultsCount++;
                     }
                 }
             } else {
                 filteredCustomers = typeFiltered;
+                searchResultsCount = filteredCustomers.length;
             }
-
+            
+            // Update pagination
             totalPages = Math.ceil(filteredCustomers.length / itemsPerPage);
             if (totalPages === 0) totalPages = 1;
             if (currentPage > totalPages) currentPage = totalPages;
-
+            
             displayCustomers();
         }
         function displayCustomers() {
@@ -1362,11 +1716,14 @@ try {
 
             var html = '<div class="customers-header">' +
                 '<div class="search-box">' +
-                '<input type="text" id="searchInput" placeholder="Search by name, email or phone..." value="' + escapeHtml(currentSearch) + '" autocomplete="off">' +
+                '<input type="text" id="searchInput" placeholder="Search by name, email, phone, orders or amount..." value="' + escapeHtml(currentSearch) + '" autocomplete="off">' +
                 '<button id="clearSearchBtn" class="clear-search" title="Clear search">✕</button>' +
                 '</div>' +
-                '<div class="customer-count-info">Showing ' + (startIndex + 1) + ' - ' + endIndex + ' of ' + filteredCustomers.length + ' customers</div>' +
-                '<div class="items-per-page">' +
+                '<div class="customer-count-info">' +
+                (currentSearch !== '' ? 
+                    'Found ' + searchResultsCount + ' customer' + (searchResultsCount !== 1 ? 's' : '') + ' matching "' + escapeHtml(currentSearch) + '"' : 
+                    'Showing ' + (startIndex + 1) + ' - ' + endIndex + ' of ' + filteredCustomers.length + ' customers'
+                ) +
                 '</div>' +
                 '</div>' +
                 '<div style="overflow-x: auto;">' +
@@ -1381,6 +1738,7 @@ try {
                 '<th>Last Order</th>' +
                 '<th>Type</th>' +
                 '<th>Status</th>' +
+                '<th>Action</th>' +
                 '</tr>' +
                 '</thead>' +
                 '<tbody>';
@@ -1406,7 +1764,8 @@ try {
                     '<td>' + totalSpent + '</td>' +
                     '<td>' + lastOrder + '</td>' +
                     '<td><span class="badge ' + badgeClass + '">' + customer.customer_type.toUpperCase() + '</span></td>' +
-                    '<td>' + (customer.status || 'not_sent') + '</td>' +
+                    '<td>' + (customer.winback_email_status || 'not_sent') + '</td>' +
+                    '<td class="action-cell"><button class="change-category-btn" data-customer=\'' + JSON.stringify(customer).replace(/'/g, "&#39;") + '\'>Change Category</button></td>' +
                     '</tr>';
             }
 
@@ -1416,86 +1775,29 @@ try {
             html += '<div class="pagination">';
 
             if (currentPage > 1) {
-                html += '<button class="btn-secondary" onclick="goToPage(1)">« First</button>';
-                html += '<button class="btn-secondary" onclick="goToPage(' + (currentPage - 1) + ')">← Previous</button>';
+                html += '<button class="btn-secondary" onclick="goToPage(1)">First</button>';
+                html += '<button class="btn-secondary" onclick="goToPage(' + (currentPage - 1) + ')">Previous</button>';
             } else {
-                html += '<button class="btn-secondary" disabled style="opacity: 0.5;">« First</button>';
-                html += '<button class="btn-secondary" disabled style="opacity: 0.5;">← Previous</button>';
+                html += '<button class="btn-secondary" disabled>First</button>';
+                html += '<button class="btn-secondary" disabled>Previous</button>';
             }
 
-            html += '<span style="padding: 8px;">Page ' + currentPage + ' of ' + totalPages + '</span>';
+            html += '<span>Page ' + currentPage + ' of ' + totalPages + '</span>';
 
             if (currentPage < totalPages) {
-                html += '<button class="btn-secondary" onclick="goToPage(' + (currentPage + 1) + ')">Next →</button>';
-                html += '<button class="btn-secondary" onclick="goToPage(' + totalPages + ')">Last »</button>';
+                html += '<button class="btn-secondary" onclick="goToPage(' + (currentPage + 1) + ')">Next</button>';
+                html += '<button class="btn-secondary" onclick="goToPage(' + totalPages + ')">Last</button>';
             } else {
-                html += '<button class="btn-secondary" disabled style="opacity: 0.5;">Next →</button>';
-                html += '<button class="btn-secondary" disabled style="opacity: 0.5;">Last »</button>';
+                html += '<button class="btn-secondary" disabled>Next</button>';
+                html += '<button class="btn-secondary" disabled>Last</button>';
             }
 
             html += '</div>';
 
             customerTableDiv.innerHTML = html;
             attachFilterButtons();
-            var searchInput = document.getElementById('searchInput');
-            if (searchInput) {
-                if (searchHasFocus) {
-                    searchInput.focus();
-                    var len = searchInput.value.length;
-                    searchInput.setSelectionRange(len, len);
-                }
-
-                searchInput.addEventListener('input', function (e) {
-                    var searchValue = this.value;
-
-                    if (searchTimeout) {
-                        clearTimeout(searchTimeout);
-                    }
-
-                    var clearBtn = document.getElementById('clearSearchBtn');
-                    if (clearBtn && searchValue !== currentSearch) {
-                        clearBtn.innerHTML = '<span class="search-loading"></span>';
-                    }
-
-                    searchTimeout = setTimeout(function () {
-                        currentSearch = searchValue;
-                        currentPage = 1;
-                        searchHasFocus = true;
-                        applyFiltersAndDisplay();
-                    }, 300);
-                });
-
-                searchInput.addEventListener('focus', function () {
-                    searchHasFocus = true;
-                });
-
-                searchInput.addEventListener('blur', function () {
-                    searchHasFocus = false;
-                });
-            }
-
-            var clearSearchBtn = document.getElementById('clearSearchBtn');
-            if (clearSearchBtn) {
-                clearSearchBtn.addEventListener('click', function () {
-                    var searchInput = document.getElementById('searchInput');
-                    if (searchInput) {
-                        searchInput.value = '';
-                        currentSearch = '';
-                        currentPage = 1;
-                        searchHasFocus = true;
-                        applyFiltersAndDisplay();
-                    }
-                });
-            }
-
-            var itemsPerPageSelect = document.getElementById('itemsPerPageSelect');
-            if (itemsPerPageSelect) {
-                itemsPerPageSelect.addEventListener('change', function () {
-                    itemsPerPage = parseInt(this.value);
-                    currentPage = 1;
-                    applyFiltersAndDisplay();
-                });
-            }
+            attachChangeCategoryButtons();
+            attachSearchHandlers();
         }
 
         function goToPage(page) {
@@ -1506,35 +1808,52 @@ try {
         function showEmptyState(container) {
             var html = '<div class="empty-state"><p>';
             if (currentSearch !== '') {
-                html += 'No customers found matching "<strong>' + escapeHtml(currentSearch) + '</strong>".';
+                html += 'No customers found matching "<strong>' + escapeHtml(currentSearch) + '</strong>".<br><br>';
+                html += '<span style="font-size: 12px; color: #8c9196;">Try searching by name, email, phone number, order count, or total spent amount.</span>';
+            } else if (currentFilter !== 'all') {
+                html += 'No ' + currentFilter.toUpperCase() + ' customers found.';
             } else {
                 html += 'No customers found. Click "Start Sync" to load your customers.';
             }
             html += '</p>';
-
-            if (allCustomers.length === 0) {
+            
+            if (allCustomers.length === 0 && currentSearch === '') {
                 html += '<button class="btn-primary" id="startSyncBtn" style="margin-top: 16px;">Start Customer Sync</button>';
             }
-
+            
             if (currentSearch !== '') {
                 html += '<button class="btn-primary" id="clearSearchEmptyBtn" style="margin-top: 16px; margin-left: 10px;">Clear Search</button>';
             }
-
+            
+            if (currentFilter !== 'all' && currentSearch === '') {
+                html += '<button class="btn-primary" id="showAllCustomersBtn" style="margin-top: 16px; margin-left: 10px;">Show All Customers</button>';
+            }
+            
             html += '</div>';
             container.innerHTML = html;
-
+            
             var startSyncBtn = document.getElementById('startSyncBtn');
             if (startSyncBtn) {
                 startSyncBtn.addEventListener('click', startSync);
             }
-
+            
             var clearSearchEmptyBtn = document.getElementById('clearSearchEmptyBtn');
             if (clearSearchEmptyBtn) {
-                clearSearchEmptyBtn.addEventListener('click', function () {
+                clearSearchEmptyBtn.addEventListener('click', function() {
                     currentSearch = '';
                     currentPage = 1;
                     searchHasFocus = true;
                     applyFiltersAndDisplay();
+                });
+            }
+            
+            var showAllCustomersBtn = document.getElementById('showAllCustomersBtn');
+            if (showAllCustomersBtn) {
+                showAllCustomersBtn.addEventListener('click', function() {
+                    var allFilterBtn = document.querySelector('#customers .filter-btn[data-filter="all"]');
+                    if (allFilterBtn) {
+                        allFilterBtn.click();
+                    }
                 });
             }
         }
@@ -1545,6 +1864,11 @@ try {
             div.textContent = text;
             return div.innerHTML;
         }
+        
+        function escapeRegex(str) {
+            return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        }
+        
         function startSync() {
             var customerTableDiv = document.getElementById('customerTable');
             customerTableDiv.innerHTML = '<div style="text-align: center; padding: 40px;">' +
@@ -1650,5 +1974,4 @@ try {
         }
     </script>
 </body>
-
 </html>

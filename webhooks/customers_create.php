@@ -1,4 +1,5 @@
 <?php
+
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../app_config.php';
 
@@ -6,7 +7,6 @@ function verifyWebhook($data, $hmac_header, $secret) {
     $calculated_hmac = base64_encode(hash_hmac('sha256', $data, $secret, true));
     return hash_equals($calculated_hmac, $hmac_header);
 }
-
 function extractCustomerId($graphql_id) {
     $parts = explode('/', $graphql_id);
     return end($parts);
@@ -23,7 +23,7 @@ if (!$verified) {
 }
 
 $customer_data = json_decode($data, true);
-$shop = $customer_data['shop_url'] ?? $customer_data['shop_domain'] ?? '';
+$shop = isset($customer_data['shop_url']) ? $customer_data['shop_url'] : (isset($customer_data['shop_domain']) ? $customer_data['shop_domain'] : '');
 
 if (empty($shop)) {
     error_log("Customers Create Webhook: No shop found");
@@ -34,7 +34,7 @@ if (empty($shop)) {
 $pdo = getDatabaseConnection();
 
 try {
-    $customer_graphql_id = $customer_data['admin_graphql_api_id'] ?? null;
+    $customer_graphql_id = isset($customer_data['admin_graphql_api_id']) ? $customer_data['admin_graphql_api_id'] : null;
     
     if (!$customer_graphql_id) {
         error_log("Customers Create Webhook: No customer ID found for shop {$shop}");
@@ -58,7 +58,10 @@ try {
     $last_name = isset($customer_data['last_name']) ? $customer_data['last_name'] : '';
     $phone = isset($customer_data['phone']) ? $customer_data['phone'] : null;
     
-    $accepts_marketing = isset($customer_data['accepts_marketing']) && $customer_data['accepts_marketing'] ? 1 : 0;
+    $accepts_marketing = 0;
+    if (isset($customer_data['accepts_marketing']) && $customer_data['accepts_marketing']) {
+        $accepts_marketing = 1;
+    }
     
     $created_at = null;
     if (isset($customer_data['created_at'])) {
@@ -116,7 +119,6 @@ try {
     
     error_log("Customers Create Webhook: Successfully added new customer {$customer_id} for shop {$shop}");
     error_log("Customer Details - Email: {$email}, Name: {$first_name} {$last_name}");
-    
     http_response_code(200);
     
 } catch (Exception $e) {

@@ -40,8 +40,9 @@ if (!$verified) {
 }
 
 $customer_data = json_decode($data, true);
-$shop = $customer_data['shop_url'] ?? $customer_data['shop_domain'] ?? '';
+//$shop = isset($customer_data['shop_url']) ? $customer_data['shop_url'] : (isset($customer_data['shop_domain']) ? $customer_data['shop_domain'] : '');
 
+$shop = isset($_SERVER['HTTP_X_SHOPIFY_SHOP_DOMAIN']) ? $_SERVER['HTTP_X_SHOPIFY_SHOP_DOMAIN'] : '';
 if (empty($shop)) {
     error_log("Customers Update Webhook: No shop found");
     http_response_code(200);
@@ -51,7 +52,7 @@ if (empty($shop)) {
 $pdo = getDatabaseConnection();
 
 try {
-    $customer_graphql_id = $customer_data['admin_graphql_api_id'] ?? null;
+    $customer_graphql_id = isset($customer_data['admin_graphql_api_id']) ? $customer_data['admin_graphql_api_id'] : null;
     
     if (!$customer_graphql_id) {
         error_log("Customers Update Webhook: No customer ID found for shop {$shop}");

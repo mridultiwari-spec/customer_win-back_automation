@@ -1,4 +1,5 @@
 <?php
+
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../app_config.php';
 
@@ -14,7 +15,6 @@ function extractCustomerId($graphql_id) {
 
 function calculateCustomerType($total_orders, $total_spent, $rules) {
     if (!$rules) {
-       
         if ($total_orders >= 10) return 'vip';
         if ($total_orders >= 3) return 'regular';
         return 'new';
@@ -81,7 +81,7 @@ if (!$verified) {
 }
 
 $order = json_decode($data, true);
-$shop = $order['shop_url'] ?? $order['shop_domain'] ?? '';
+$shop = isset($order['shop_url']) ? $order['shop_url'] : (isset($order['shop_domain']) ? $order['shop_domain'] : '');
 
 if (empty($shop)) {
     error_log("Orders Cancelled Webhook: No shop found");
@@ -92,7 +92,7 @@ if (empty($shop)) {
 $pdo = getDatabaseConnection();
 
 try {
-    $customer_graphql_id = $order['customer']['admin_graphql_api_id'] ?? null;
+    $customer_graphql_id = isset($order['customer']['admin_graphql_api_id']) ? $order['customer']['admin_graphql_api_id'] : null;
     
     if (!$customer_graphql_id) {
         error_log("Orders Cancelled Webhook: No customer found for shop {$shop}");
@@ -101,9 +101,9 @@ try {
     }
     
     $customer_id = extractCustomerId($customer_graphql_id);
-    $order_total = floatval($order['total_price'] ?? 0);
-    $order_id = $order['id'] ?? '';
-    $cancelled_at = $order['cancelled_at'] ?? date('Y-m-d H:i:s');
+    $order_total = isset($order['total_price']) ? floatval($order['total_price']) : 0;
+    $order_id = isset($order['id']) ? $order['id'] : '';
+    $cancelled_at = isset($order['cancelled_at']) ? $order['cancelled_at'] : date('Y-m-d H:i:s');
     
     error_log("Orders Cancelled Webhook: Processing cancelled order for customer {$customer_id} in shop {$shop}, Order Total: {$order_total}, Order ID: {$order_id}");
     
@@ -116,6 +116,7 @@ try {
         http_response_code(200);
         exit;
     }
+    
     $new_total_orders = max(0, $customer['total_orders'] - 1);
     $new_total_spent = max(0, $customer['total_spent'] - $order_total);
     
@@ -141,6 +142,7 @@ try {
     ));
     
     error_log("Orders Cancelled Webhook: Updated customer {$customer_id} - Orders: {$customer['total_orders']} -> {$new_total_orders}, Spent: {$customer['total_spent']} -> {$new_total_spent}, Type: {$customer['customer_type']} -> {$new_type}");
+    
     if ($new_type != $customer['customer_type']) {
         error_log("Orders Cancelled Webhook: Customer {$customer_id} changed from {$customer['customer_type']} to {$new_type}");
     }

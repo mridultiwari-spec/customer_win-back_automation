@@ -68,16 +68,13 @@ try {
     }
 } catch (Exception $e) {
     error_log("SYNC: Error loading segmentation rules: " . $e->getMessage());
-    // Continue with static defaults
 }
 
-// Determine which metrics have valid thresholds
 $has_orders_threshold = ($vip_min_orders > 0 || $regular_min_orders > 0);
 $has_amount_threshold = ($vip_min_amount > 0 || $regular_min_amount > 0);
 
-// Updated function to use dynamic rules
 function getCustomerTypeDynamic($total_orders, $total_spent, $has_orders_threshold, $has_amount_threshold, $vip_min_orders, $regular_min_orders, $vip_min_amount, $regular_min_amount) {
-    // Case 1: Only orders threshold set
+   
     if ($has_orders_threshold && !$has_amount_threshold) {
         if ($total_orders >= $vip_min_orders) {
             return 'vip';
@@ -87,7 +84,7 @@ function getCustomerTypeDynamic($total_orders, $total_spent, $has_orders_thresho
             return 'new';
         }
     } 
-    // Case 2: Only amount threshold set
+    
     elseif (!$has_orders_threshold && $has_amount_threshold) {
         if ($total_spent >= $vip_min_amount) {
             return 'vip';
@@ -97,12 +94,11 @@ function getCustomerTypeDynamic($total_orders, $total_spent, $has_orders_thresho
             return 'new';
         }
     } 
-    // Case 3: Both thresholds set - Hybrid weighted approach
+    
     elseif ($has_orders_threshold && $has_amount_threshold) {
         $order_score = 0;
         $amount_score = 0;
         
-        // Calculate order score (0-100)
         if ($total_orders >= $vip_min_orders) {
             $order_score = 100;
         } elseif ($total_orders >= $regular_min_orders) {
@@ -111,7 +107,6 @@ function getCustomerTypeDynamic($total_orders, $total_spent, $has_orders_thresho
             $order_score = 0;
         }
         
-        // Calculate amount score (0-100)
         if ($total_spent >= $vip_min_amount) {
             $amount_score = 100;
         } elseif ($total_spent >= $regular_min_amount) {
@@ -120,10 +115,8 @@ function getCustomerTypeDynamic($total_orders, $total_spent, $has_orders_thresho
             $amount_score = 0;
         }
         
-        // Calculate weighted score (50% orders, 50% amount)
         $final_score = ($order_score * 0.5) + ($amount_score * 0.5);
         
-        // Determine category based on final score
         if ($final_score >= 75) {
             return 'vip';
         } elseif ($final_score >= 25) {
@@ -132,8 +125,6 @@ function getCustomerTypeDynamic($total_orders, $total_spent, $has_orders_thresho
             return 'new';
         }
     }
-    
-    // Fallback to static method if no thresholds
     if ($total_orders >= 10) {
         return 'vip';
     } elseif ($total_orders >= 3) {
@@ -142,8 +133,6 @@ function getCustomerTypeDynamic($total_orders, $total_spent, $has_orders_thresho
         return 'new';
     }
 }
-
-// Legacy function for backward compatibility (kept for reference but not used)
 function getCustomerType($orderCount) {
     if ($orderCount >= 10) {
         return 'vip';
@@ -153,7 +142,6 @@ function getCustomerType($orderCount) {
         return 'new';
     }
 }
-
 function convertShopifyDateToMySQL($shopifyDate) {
     if (empty($shopifyDate)) {
         return null;
@@ -162,7 +150,6 @@ function convertShopifyDateToMySQL($shopifyDate) {
     $date = str_replace('Z', '', $date);
     return $date;
 }
-
 function executeGraphQLQuery($access_token, $shop, $query, $variables = null) {
     $api_version = '2024-01';
     $url = "https://" . $shop . "/admin/api/" . $api_version . "/graphql.json";
@@ -210,7 +197,6 @@ function executeGraphQLQuery($access_token, $shop, $query, $variables = null) {
 
     return array('success' => true, 'data' => $response);
 }
-
 function executeParallelGraphQLRequests($access_token, $shop, $queries_with_vars) {
     $api_version = '2024-01';
     $url = "https://" . $shop . "/admin/api/" . $api_version . "/graphql.json";
@@ -313,8 +299,6 @@ function batchInsertCustomers($pdo, $shop, $customers) {
     $stmt->execute($params);
     return $stmt->rowCount();
 }
-
-// MODIFIED: Updated saveCustomer function to use dynamic rules
 function saveCustomerDynamic($pdo, $shop, $customer, $has_orders_threshold, $has_amount_threshold, $vip_min_orders, $regular_min_orders, $vip_min_amount, $regular_min_amount) {
     $customerId = preg_replace('/^gid:\/\/shopify\/Customer\//', '', $customer['id']);
     
@@ -335,8 +319,6 @@ function saveCustomerDynamic($pdo, $shop, $customer, $has_orders_threshold, $has
     if (isset($customer['createdAt'])) {
         $createdAt = convertShopifyDateToMySQL($customer['createdAt']);
     }
-    
-    // Use dynamic customer type calculation
     $customerType = getCustomerTypeDynamic(
         $totalOrders, 
         $totalSpent, 
@@ -347,7 +329,6 @@ function saveCustomerDynamic($pdo, $shop, $customer, $has_orders_threshold, $has
         $vip_min_amount, 
         $regular_min_amount
     );
-    
     return array(
         'customer_id' => $customerId,
         'email' => $email,
@@ -361,7 +342,6 @@ function saveCustomerDynamic($pdo, $shop, $customer, $has_orders_threshold, $has
         'created_at' => $createdAt
     );
 }
-
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
         $startTime = microtime(true);
@@ -504,7 +484,6 @@ query GetCustomers($first: Int!, $after: String!) {
         $customerData = array();
         
         foreach ($allCustomers as $customer) {
-            // Use the dynamic save function with the loaded rules
             $customerData[] = saveCustomerDynamic(
                 $pdo, 
                 $shop, 

@@ -4,13 +4,11 @@ require_once __DIR__ . '/../config/session_token_auth.php';
 
 header('Content-Type: application/json');
 
-// Handle preflight OPTIONS request
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(200);
     exit();
 }
 
-// Get authorization token
 $sessionToken = get_bearer_token_php53();
 if (!$sessionToken) {
     http_response_code(401);
@@ -31,7 +29,7 @@ try {
     $pdo = getDatabaseConnection();
     
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-        // Get existing segmentation rules
+       
         $stmt = $pdo->prepare("SELECT * FROM segmentation_rules WHERE shop = :shop LIMIT 1");
         $stmt->execute(array(':shop' => $shop));
         $rules = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -42,7 +40,7 @@ try {
                 'rules' => $rules
             ));
         } else {
-            // Return default values
+           
             echo json_encode(array(
                 'success' => true,
                 'rules' => array(
@@ -56,7 +54,7 @@ try {
         }
     } 
     elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
-        // Save segmentation rules
+       
         $input = json_decode(file_get_contents('php://input'), true);
         
         if (!$input) {
@@ -82,13 +80,11 @@ try {
         //     exit;
         // }
         
-        // Check if rules exist for this shop
         $stmt = $pdo->prepare("SELECT id FROM segmentation_rules WHERE shop = :shop");
         $stmt->execute(array(':shop' => $shop));
         $exists = $stmt->fetch();
         
         if ($exists) {
-            // Update existing
             $stmt = $pdo->prepare("UPDATE segmentation_rules SET 
                 segmentation_type = :segmentation_type,
                 vip_min_orders = :vip_min_orders,
@@ -98,7 +94,6 @@ try {
                 updated_at = NOW()
                 WHERE shop = :shop");
         } else {
-            // Insert new
             $stmt = $pdo->prepare("INSERT INTO segmentation_rules (
                 shop, segmentation_type, vip_min_orders, regular_min_orders, 
                 vip_min_amount, regular_min_amount, created_at, updated_at

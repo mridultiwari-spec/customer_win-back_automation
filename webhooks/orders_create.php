@@ -1,5 +1,4 @@
 <?php
-// webhooks/orders_create.php
 require_once __DIR__ . '/../config/db.php';
 require_once __DIR__ . '/../app_config.php';
 
@@ -44,13 +43,21 @@ function calculateCustomerType($total_orders, $total_spent, $rules) {
         $order_score = 0;
         $amount_score = 0;
         
-        if ($total_orders >= $vip_min_orders) $order_score = 100;
-        elseif ($total_orders >= $regular_min_orders) $order_score = 50;
-        else $order_score = 0;
+        if ($total_orders >= $vip_min_orders) {
+            $order_score = 100;
+        } elseif ($total_orders >= $regular_min_orders) {
+            $order_score = 50;
+        } else {
+            $order_score = 0;
+        }
         
-        if ($total_spent >= $vip_min_amount) $amount_score = 100;
-        elseif ($total_spent >= $regular_min_amount) $amount_score = 50;
-        else $amount_score = 0;
+        if ($total_spent >= $vip_min_amount) {
+            $amount_score = 100;
+        } elseif ($total_spent >= $regular_min_amount) {
+            $amount_score = 50;
+        } else {
+            $amount_score = 0;
+        }
         
         $final_score = ($order_score * 0.5) + ($amount_score * 0.5);
         
@@ -73,8 +80,9 @@ if (!$verified) {
 }
 
 $order = json_decode($data, true);
-$shop = $order['shop_url'] ?? $order['shop_domain'] ?? '';
+//$shop = isset($order['shop_url']) ? $order['shop_url'] : (isset($order['shop_domain']) ? $order['shop_domain'] : '');
 
+$shop = isset($_SERVER['HTTP_X_SHOPIFY_SHOP_DOMAIN']) ? $_SERVER['HTTP_X_SHOPIFY_SHOP_DOMAIN'] : '';
 if (empty($shop)) {
     error_log("Orders Create Webhook: No shop found");
     http_response_code(200);
@@ -84,7 +92,7 @@ if (empty($shop)) {
 $pdo = getDatabaseConnection();
 
 try {
-    $customer_graphql_id = $order['customer']['admin_graphql_api_id'] ?? null;
+    $customer_graphql_id = isset($order['customer']['admin_graphql_api_id']) ? $order['customer']['admin_graphql_api_id'] : null;
     
     if (!$customer_graphql_id) {
         error_log("Orders Create Webhook: No customer found");
@@ -93,18 +101,17 @@ try {
     }
     
     $customer_id = extractCustomerId($customer_graphql_id);
-    $order_total = floatval($order['total_price'] ?? 0);
-    
-    // Check if customer exists in database
+    $order_total = isset($order['total_price']) ? floatval($order['total_price']) : 0;
+   
     $stmt = $pdo->prepare("SELECT id, total_orders, total_spent, customer_type FROM customers WHERE shop = :shop AND customer_id = :customer_id");
     $stmt->execute(array(':shop' => $shop, ':customer_id' => $customer_id));
     $customer = $stmt->fetch(PDO::FETCH_ASSOC);
     
     if (!$customer) {
-        // Customer not found - create new record with this order
-        $first_name = $order['customer']['first_name'] ?? '';
-        $last_name = $order['customer']['last_name'] ?? '';
-        $email = $order['customer']['email'] ?? '';
+
+        $first_name = isset($order['customer']['first_name']) ? $order['customer']['first_name'] : '';
+        $last_name = isset($order['customer']['last_name']) ? $order['customer']['last_name'] : '';
+        $email = isset($order['customer']['email']) ? $order['customer']['email'] : '';
         
         $stmt = $pdo->prepare("INSERT INTO customers (shop, customer_id, email, first_name, last_name, total_orders, total_spent, last_order_date, customer_type, created_at) 
                                VALUES (:shop, :customer_id, :email, :first_name, :last_name, 1, :order_total, NOW(), 'new', NOW())");
@@ -119,19 +126,16 @@ try {
         
         error_log("Orders Create Webhook: Created new customer {$customer_id} with first order");
     } else {
-        // Increment totals (NO GraphQL API call needed!)
+        
         $new_total_orders = $customer['total_orders'] + 1;
         $new_total_spent = $customer['total_spent'] + $order_total;
         
-        // Load segmentation rules
         $stmt = $pdo->prepare("SELECT * FROM segmentation_rules WHERE shop = :shop");
         $stmt->execute(array(':shop' => $shop));
         $rules = $stmt->fetch(PDO::FETCH_ASSOC);
         
-        // Calculate new customer type
         $new_type = calculateCustomerType($new_total_orders, $new_total_spent, $rules);
         
-        // Update database
         $stmt = $pdo->prepare("UPDATE customers SET 
             total_orders = :total_orders,
             total_spent = :total_spent,
