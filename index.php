@@ -247,6 +247,7 @@ try {
         <button class="nav-tab active" data-tab="dashboard">Dashboard</button>
         <button class="nav-tab" data-tab="customers">Customers</button>
         <button class="nav-tab" data-tab="templates">Email Templates</button>
+        <button class="nav-tab" data-tab="email-settings">Email Settings</button>
         <button class="nav-tab" data-tab="settings">Settings</button>
     </div>
 
@@ -275,8 +276,6 @@ try {
                     <div class="stat-number"><?php echo number_format($newCount); ?></div>
                 </div>
             </div>
-
-            <!-- How It Works Section -->
             <div class="info-card">
                 <div class="info-card-header">
                     <h3 class="info-card-title">How Win-Back Automation Works</h3>
@@ -420,7 +419,9 @@ try {
                                 in the message field.
                             </p>
                         </div>
-                        <div><p></p></div>
+                        <div>
+                            <p></p>
+                        </div>
                         <div style="display: flex; flex-direction: column; gap: 8px;">
                             <div class="variable-item" data-variable="{{customer_name}}"
                                 style="padding: 10px; background: #f1f2f4; border-radius: 6px; cursor: pointer; font-family: monospace; font-size: 13px; transition: background 0.2s;">
@@ -471,6 +472,102 @@ try {
                                 {{unsubscribe_link}} - Unsubscribe link
                             </div>
                         </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div id="email-settings" class="section">
+            <div class="section-header">
+                <h1 class="section-title">Email Configuration</h1>
+                <p class="section-description">Configure your SMTP settings for sending win-back emails</p>
+            </div>
+
+            <div class="customer-card">
+                <div style="padding: 20px;">
+                    <div id="emailSettingsMessage"
+                        style="display: none; margin-bottom: 20px; padding: 12px; border-radius: 6px;"></div>
+
+                    <form id="smtpConfigForm">
+                        <div class="editor-group" style="margin-bottom: 20px;">
+                            <label style="display: block; font-size: 13px; font-weight: 500; margin-bottom: 8px;">SMTP
+                                Host</label>
+                            <input type="text" id="smtp_host" name="host"
+                                style="width: 100%; padding: 10px; border: 1px solid #c9cccf; border-radius: 4px; font-size: 14px;"
+                                placeholder="smtp.gmail.com" value="smtp.gmail.com">
+                            <p style="font-size: 11px; color: #5c5f62; margin-top: 5px;">Common: smtp.gmail.com,
+                                smtp.office365.com, smtp.sendgrid.net</p>
+                        </div>
+
+                        <div class="editor-group" style="margin-bottom: 20px;">
+                            <label style="display: block; font-size: 13px; font-weight: 500; margin-bottom: 8px;">SMTP
+                                Port</label>
+                            <input type="number" id="smtp_port" name="port"
+                                style="width: 100%; padding: 10px; border: 1px solid #c9cccf; border-radius: 4px; font-size: 14px;"
+                                placeholder="587" value="587">
+                            <p style="font-size: 11px; color: #5c5f62; margin-top: 5px;">587 (TLS), 465 (SSL), or 25</p>
+                        </div>
+
+                        <div class="editor-group" style="margin-bottom: 20px;">
+                            <label
+                                style="display: block; font-size: 13px; font-weight: 500; margin-bottom: 8px;">Encryption</label>
+                            <select id="smtp_encryption" name="encryption"
+                                style="width: 100%; padding: 10px; border: 1px solid #c9cccf; border-radius: 4px; font-size: 14px;">
+                                <option value="tls">TLS</option>
+                            </select>
+                        </div>
+
+                        <div class="editor-group" style="margin-bottom: 20px;">
+                            <label style="display: block; font-size: 13px; font-weight: 500; margin-bottom: 8px;">Email
+                                Username</label>
+                            <input type="email" id="smtp_username" name="username"
+                                style="width: 100%; padding: 10px; border: 1px solid #c9cccf; border-radius: 4px; font-size: 14px;"
+                                placeholder="your-email@gmail.com">
+                        </div>
+
+                        <div class="editor-group" style="margin-bottom: 20px;">
+                            <label style="display: block; font-size: 13px; font-weight: 500; margin-bottom: 8px;">Email
+                                Password</label>
+                            <input type="password" id="smtp_password" name="password"
+                                style="width: 100%; padding: 10px; border: 1px solid #c9cccf; border-radius: 4px; font-size: 14px;"
+                                placeholder="App password or regular password">
+                            <p style="font-size: 11px; color: #5c5f62; margin-top: 5px;">For Gmail, use App Password (16
+                                chars without spaces)</p>
+                        </div>
+
+                        <div class="editor-group" style="margin-bottom: 20px;">
+                            <label style="display: block; font-size: 13px; font-weight: 500; margin-bottom: 8px;">From
+                                Email Address</label>
+                            <input type="email" id="smtp_from_email" name="from_email"
+                                style="width: 100%; padding: 10px; border: 1px solid #c9cccf; border-radius: 4px; font-size: 14px;"
+                                placeholder="sender@yourdomain.com">
+                        </div>
+
+                        <div class="editor-group" style="margin-bottom: 20px;">
+                            <label style="display: block; font-size: 13px; font-weight: 500; margin-bottom: 8px;">From
+                                Name</label>
+                            <input type="text" id="smtp_from_name" name="from_name"
+                                style="width: 100%; padding: 10px; border: 1px solid #c9cccf; border-radius: 4px; font-size: 14px;"
+                                placeholder="Your Store Name">
+                        </div>
+
+                        <div style="display: flex; gap: 12px; margin-top: 24px;">
+                            <button type="button" class="btn-primary" id="testSmtpBtn">Test Connection</button>
+                            <button type="button" class="btn-primary" id="saveSmtpBtn" style="background: #2c6e9e;">Save
+                                Settings</button>
+                            <button type="button" class="btn-secondary" id="testSendEmailBtn">Send Test Email</button>
+                        </div>
+                    </form>
+
+                    <div
+                        style="margin-top: 30px; padding: 16px; background: #fafafb; border-radius: 8px; border: 1px solid #e1e3e5;">
+                        <h4 style="margin-bottom: 8px;">📧 Gmail Setup Instructions</h4>
+                        <ol style="font-size: 13px; color: #5c5f62; margin: 0; padding-left: 20px;">
+                            <li>Enable 2-Factor Authentication on your Gmail account</li>
+                            <li>Go to Google Account → Security → App passwords</li>
+                            <li>Select "Mail" as the app and "Other" as the device</li>
+                            <li>Copy the 16-character password (without spaces)</li>
+                            <li>Use your full Gmail address as username</li>
+                        </ol>
                     </div>
                 </div>
             </div>
@@ -696,7 +793,7 @@ try {
                 <div class="category-change-section">
                     <h4>Select New Category</h4>
                     <div id="categoryButtons" class="category-buttons-container">
-                        <!-- Dynamic buttons will be inserted here -->
+                        
                     </div>
                 </div>
 
@@ -721,6 +818,126 @@ try {
             message: '',
             discount_code: ''
         };
+        function loadSmtpSettings() {
+            var url = basePath + '/api/get_smtp_settings.php?shop=' + encodeURIComponent(shopName);
+
+            fetch(url)
+                .then(function (response) { return response.json(); })
+                .then(function (data) {
+                    if (data.success && data.settings) {
+                        document.getElementById('smtp_host').value = data.settings.host || 'smtp.gmail.com';
+                        document.getElementById('smtp_port').value = data.settings.port || 587;
+                        document.getElementById('smtp_encryption').value = data.settings.encryption || 'tls';
+                        document.getElementById('smtp_username').value = data.settings.username || '';
+                        document.getElementById('smtp_from_email').value = data.settings.from_email || '';
+                        document.getElementById('smtp_from_name').value = data.settings.from_name || '';
+                    }
+                })
+                .catch(function (error) {
+                    console.error('Error loading SMTP settings:', error);
+                });
+        }
+
+        function saveSmtpSettings() {
+            var settingsData = {
+                host: document.getElementById('smtp_host').value,
+                port: parseInt(document.getElementById('smtp_port').value),
+                encryption: document.getElementById('smtp_encryption').value,
+                username: document.getElementById('smtp_username').value,
+                password: document.getElementById('smtp_password').value,
+                from_email: document.getElementById('smtp_from_email').value,
+                from_name: document.getElementById('smtp_from_name').value
+            };
+
+            if (!settingsData.username || !settingsData.password || !settingsData.from_email) {
+                showEmailSettingsMessage('Username, password, and from email are required', true);
+                return;
+            }
+
+            var url = basePath + '/api/save_smtp_settings.php?shop=' + encodeURIComponent(shopName);
+
+            fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(settingsData)
+            })
+                .then(function (response) { return response.json(); })
+                .then(function (data) {
+                    if (data.success) {
+                        showEmailSettingsMessage(data.message, false);
+                        document.getElementById('smtp_password').value = ''; // Clear password field
+                    } else {
+                        showEmailSettingsMessage(data.message, true);
+                    }
+                })
+                .catch(function (error) {
+                    showEmailSettingsMessage('Error saving settings: ' + error.message, true);
+                });
+        }
+
+        function testSmtpConnection() {
+            var testData = {
+                host: document.getElementById('smtp_host').value,
+                port: parseInt(document.getElementById('smtp_port').value),
+                encryption: document.getElementById('smtp_encryption').value,
+                username: document.getElementById('smtp_username').value,
+                password: document.getElementById('smtp_password').value,
+                from_email: document.getElementById('smtp_from_email').value,
+                from_name: document.getElementById('smtp_from_name').value
+            };
+
+            if (!testData.username || !testData.password) {
+                showEmailSettingsMessage('Please enter username and password to test', true);
+                return;
+            }
+
+            showEmailSettingsMessage('Testing connection... Please wait.', false);
+
+            var url = basePath + '/api/test_smtp_connection.php';
+
+            fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(testData)
+            })
+                .then(function (response) { return response.json(); })
+                .then(function (data) {
+                    showEmailSettingsMessage(data.message, !data.success);
+                })
+                .catch(function (error) {
+                    showEmailSettingsMessage('Test failed: ' + error.message, true);
+                });
+        }
+
+        function showEmailSettingsMessage(message, isError) {
+            var messageDiv = document.getElementById('emailSettingsMessage');
+            if (messageDiv) {
+                messageDiv.style.display = 'block';
+                messageDiv.style.background = isError ? '#fef3e9' : '#e9f5ef';
+                messageDiv.style.border = isError ? '1px solid #f6b26b' : '1px solid #56ad6a';
+                messageDiv.style.color = isError ? '#946600' : '#2c6e2f';
+                messageDiv.innerHTML = (isError ? '❌ ' : '✅ ') + message;
+
+                setTimeout(function () {
+                    messageDiv.style.display = 'none';
+                }, 5000);
+            }
+        }
+        var saveSmtpBtn = document.getElementById('saveSmtpBtn');
+        if (saveSmtpBtn) {
+            saveSmtpBtn.addEventListener('click', saveSmtpSettings);
+        }
+
+        var testSmtpBtn = document.getElementById('testSmtpBtn');
+        if (testSmtpBtn) {
+            testSmtpBtn.addEventListener('click', testSmtpConnection);
+        }
+        var emailSettingsTab = document.querySelector('.nav-tab[data-tab="email-settings"]');
+        if (emailSettingsTab) {
+            emailSettingsTab.addEventListener('click', function () {
+                loadSmtpSettings();
+            });
+        }
         function loadTemplate(templateType) {
             var url = basePath + '/api/save_template.php?shop=' + encodeURIComponent(shopName) + '&template_type=' + templateType;
             fetch(url)
@@ -1413,19 +1630,19 @@ try {
             var buttonsHtml = '';
 
             if (currentType === 'vip') {
-                buttonsHtml += '<button class="category-change-btn regular" data-new-type="regular">⬇️ Demote to Regular Customer</button>';
-                buttonsHtml += '<button class="category-change-btn new" data-new-type="new">⬇️ Demote to New Customer</button>';
-                warningBox.innerHTML = '⚠️ Demoting this customer will change their win-back email timing from VIP (higher threshold) to Regular or New (lower threshold). They will receive emails sooner after becoming inactive.';
+                buttonsHtml += '<button class="category-change-btn regular" data-new-type="regular"> Demote to Regular Customer</button>';
+                buttonsHtml += '<button class="category-change-btn new" data-new-type="new">Demote to New Customer</button>';
+                warningBox.innerHTML = 'Demoting this customer will change their win-back email timing from VIP (higher threshold) to Regular or New (lower threshold). They will receive emails sooner after becoming inactive.';
             }
             else if (currentType === 'regular') {
-                buttonsHtml += '<button class="category-change-btn vip" data-new-type="vip">⬆️ Promote to VIP Customer</button>';
-                buttonsHtml += '<button class="category-change-btn new" data-new-type="new">⬇️ Demote to New Customer</button>';
-                warningBox.innerHTML = '⚠️ Promoting to VIP gives them higher inactivity threshold (more days before win-back email). Demoting to New makes them receive win-back emails sooner.';
+                buttonsHtml += '<button class="category-change-btn vip" data-new-type="vip">Promote to VIP Customer</button>';
+                buttonsHtml += '<button class="category-change-btn new" data-new-type="new">Demote to New Customer</button>';
+                warningBox.innerHTML = 'Promoting to VIP gives them higher inactivity threshold (more days before win-back email). Demoting to New makes them receive win-back emails sooner.';
             }
             else if (currentType === 'new') {
-                buttonsHtml += '<button class="category-change-btn vip" data-new-type="vip">⬆️ Promote to VIP Customer</button>';
-                buttonsHtml += '<button class="category-change-btn regular" data-new-type="regular">⬆️ Promote to Regular Customer</button>';
-                warningBox.innerHTML = '⚠️ Promoting this customer will increase their win-back email threshold (they will wait longer before receiving win-back emails).';
+                buttonsHtml += '<button class="category-change-btn vip" data-new-type="vip">Promote to VIP Customer</button>';
+                buttonsHtml += '<button class="category-change-btn regular" data-new-type="regular">Promote to Regular Customer</button>';
+                warningBox.innerHTML = ' Promoting this customer will increase their win-back email threshold (they will wait longer before receiving win-back emails).';
             }
 
             container.innerHTML = buttonsHtml;
@@ -1516,53 +1733,45 @@ try {
         function attachSearchHandlers() {
             var searchInput = document.getElementById('searchInput');
             var clearSearchBtn = document.getElementById('clearSearchBtn');
-            
+
             if (searchInput) {
-                // Remove existing event listeners to prevent duplicates
                 var newSearchInput = searchInput.cloneNode(true);
                 searchInput.parentNode.replaceChild(newSearchInput, searchInput);
                 searchInput = newSearchInput;
-                
-                // Set value
+
                 searchInput.value = currentSearch;
-                
+
                 if (searchHasFocus) {
                     searchInput.focus();
                 }
-                
-                // Add input event with debouncing
-                searchInput.addEventListener('input', function(e) {
+
+                searchInput.addEventListener('input', function (e) {
                     var searchValue = this.value;
-                    
-                    // Clear previous timeout
+
                     if (searchTimeout) {
                         clearTimeout(searchTimeout);
                     }
-                    
-                    // Show typing indicator
+
                     var clearBtn = document.getElementById('clearSearchBtn');
                     if (clearBtn) {
                         clearBtn.innerHTML = '⌛';
                         clearBtn.style.opacity = '0.7';
                     }
-                    
-                    // Debounce search
-                    searchTimeout = setTimeout(function() {
+
+                    searchTimeout = setTimeout(function () {
                         currentSearch = searchValue;
                         currentPage = 1;
                         searchHasFocus = true;
                         applyFiltersAndDisplay();
-                        
-                        // Reset clear button
+
                         if (clearBtn) {
                             clearBtn.innerHTML = '✕';
                             clearBtn.style.opacity = '1';
                         }
                     }, 400);
                 });
-                
-                // Add keypress event for Enter key
-                searchInput.addEventListener('keypress', function(e) {
+
+                searchInput.addEventListener('keypress', function (e) {
                     if (e.key === 'Enter') {
                         e.preventDefault();
                         if (searchTimeout) clearTimeout(searchTimeout);
@@ -1571,27 +1780,26 @@ try {
                         applyFiltersAndDisplay();
                     }
                 });
-                
-                searchInput.addEventListener('focus', function() {
+
+                searchInput.addEventListener('focus', function () {
                     searchHasFocus = true;
                     this.style.borderColor = '#2c6e9e';
                     this.style.boxShadow = '0 0 0 3px rgba(44, 110, 158, 0.1)';
                 });
-                
-                searchInput.addEventListener('blur', function() {
+
+                searchInput.addEventListener('blur', function () {
                     searchHasFocus = false;
                     this.style.borderColor = '#c9cccf';
                     this.style.boxShadow = 'none';
                 });
             }
-            
-            // Handle clear search button
+
             if (clearSearchBtn) {
                 var newClearBtn = clearSearchBtn.cloneNode(true);
                 clearSearchBtn.parentNode.replaceChild(newClearBtn, clearSearchBtn);
                 clearSearchBtn = newClearBtn;
-                
-                clearSearchBtn.addEventListener('click', function() {
+
+                clearSearchBtn.addEventListener('click', function () {
                     var searchInput = document.getElementById('searchInput');
                     if (searchInput) {
                         searchInput.value = '';
@@ -1634,49 +1842,41 @@ try {
         }
         function applyFiltersAndDisplay() {
             var typeFiltered = [];
-            
-            // First apply category filter
             for (var i = 0; i < allCustomers.length; i++) {
                 var customer = allCustomers[i];
                 if (currentFilter === 'all' || customer.customer_type === currentFilter) {
                     typeFiltered.push(customer);
                 }
             }
-            
-            // Then apply search filter with improved matching
             if (currentSearch !== '') {
                 var searchLower = currentSearch.toLowerCase().trim();
                 filteredCustomers = [];
                 searchResultsCount = 0;
-                
+
                 for (var i = 0; i < typeFiltered.length; i++) {
                     var customer = typeFiltered[i];
-                    
-                    // Create searchable fields
                     var name = ((customer.first_name || '') + ' ' + (customer.last_name || '')).toLowerCase().trim();
                     var email = (customer.email || '').toLowerCase();
                     var phone = (customer.phone || '').toLowerCase();
                     var customerId = (customer.id || '').toString();
                     var totalOrders = (customer.total_orders || '').toString();
                     var totalSpent = (customer.total_spent || '').toString();
-                    
-                    // Check if search term matches any field
+
                     var matches = false;
-                    
-                    // Exact matches (higher priority)
+
                     if (name === searchLower || email === searchLower || phone === searchLower) {
                         matches = true;
                     }
-                    // Partial matches
-                    else if (name.indexOf(searchLower) !== -1 || 
-                             email.indexOf(searchLower) !== -1 || 
-                             phone.indexOf(searchLower) !== -1 ||
-                             customerId.indexOf(searchLower) !== -1 ||
-                             totalOrders.indexOf(searchLower) !== -1 ||
-                             totalSpent.indexOf(searchLower) !== -1) {
+
+                    else if (name.indexOf(searchLower) !== -1 ||
+                        email.indexOf(searchLower) !== -1 ||
+                        phone.indexOf(searchLower) !== -1 ||
+                        customerId.indexOf(searchLower) !== -1 ||
+                        totalOrders.indexOf(searchLower) !== -1 ||
+                        totalSpent.indexOf(searchLower) !== -1) {
                         matches = true;
                     }
-                    // Search by individual name parts (first name or last name)
+
                     else if (searchLower.indexOf(' ') === -1) {
                         var firstName = (customer.first_name || '').toLowerCase();
                         var lastName = (customer.last_name || '').toLowerCase();
@@ -1684,7 +1884,7 @@ try {
                             matches = true;
                         }
                     }
-                    
+
                     if (matches) {
                         filteredCustomers.push(customer);
                         searchResultsCount++;
@@ -1694,12 +1894,11 @@ try {
                 filteredCustomers = typeFiltered;
                 searchResultsCount = filteredCustomers.length;
             }
-            
-            // Update pagination
+
             totalPages = Math.ceil(filteredCustomers.length / itemsPerPage);
             if (totalPages === 0) totalPages = 1;
             if (currentPage > totalPages) currentPage = totalPages;
-            
+
             displayCustomers();
         }
         function displayCustomers() {
@@ -1720,8 +1919,8 @@ try {
                 '<button id="clearSearchBtn" class="clear-search" title="Clear search">✕</button>' +
                 '</div>' +
                 '<div class="customer-count-info">' +
-                (currentSearch !== '' ? 
-                    'Found ' + searchResultsCount + ' customer' + (searchResultsCount !== 1 ? 's' : '') + ' matching "' + escapeHtml(currentSearch) + '"' : 
+                (currentSearch !== '' ?
+                    'Found ' + searchResultsCount + ' customer' + (searchResultsCount !== 1 ? 's' : '') + ' matching "' + escapeHtml(currentSearch) + '"' :
                     'Showing ' + (startIndex + 1) + ' - ' + endIndex + ' of ' + filteredCustomers.length + ' customers'
                 ) +
                 '</div>' +
@@ -1816,40 +2015,40 @@ try {
                 html += 'No customers found. Click "Start Sync" to load your customers.';
             }
             html += '</p>';
-            
+
             if (allCustomers.length === 0 && currentSearch === '') {
                 html += '<button class="btn-primary" id="startSyncBtn" style="margin-top: 16px;">Start Customer Sync</button>';
             }
-            
+
             if (currentSearch !== '') {
                 html += '<button class="btn-primary" id="clearSearchEmptyBtn" style="margin-top: 16px; margin-left: 10px;">Clear Search</button>';
             }
-            
+
             if (currentFilter !== 'all' && currentSearch === '') {
                 html += '<button class="btn-primary" id="showAllCustomersBtn" style="margin-top: 16px; margin-left: 10px;">Show All Customers</button>';
             }
-            
+
             html += '</div>';
             container.innerHTML = html;
-            
+
             var startSyncBtn = document.getElementById('startSyncBtn');
             if (startSyncBtn) {
                 startSyncBtn.addEventListener('click', startSync);
             }
-            
+
             var clearSearchEmptyBtn = document.getElementById('clearSearchEmptyBtn');
             if (clearSearchEmptyBtn) {
-                clearSearchEmptyBtn.addEventListener('click', function() {
+                clearSearchEmptyBtn.addEventListener('click', function () {
                     currentSearch = '';
                     currentPage = 1;
                     searchHasFocus = true;
                     applyFiltersAndDisplay();
                 });
             }
-            
+
             var showAllCustomersBtn = document.getElementById('showAllCustomersBtn');
             if (showAllCustomersBtn) {
-                showAllCustomersBtn.addEventListener('click', function() {
+                showAllCustomersBtn.addEventListener('click', function () {
                     var allFilterBtn = document.querySelector('#customers .filter-btn[data-filter="all"]');
                     if (allFilterBtn) {
                         allFilterBtn.click();
@@ -1864,11 +2063,11 @@ try {
             div.textContent = text;
             return div.innerHTML;
         }
-        
+
         function escapeRegex(str) {
             return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         }
-        
+
         function startSync() {
             var customerTableDiv = document.getElementById('customerTable');
             customerTableDiv.innerHTML = '<div style="text-align: center; padding: 40px;">' +
@@ -1967,7 +2166,6 @@ try {
         if (saveOrdersBtn) {
             saveOrdersBtn.addEventListener('click', saveOrdersSegmentation);
         }
-
         var saveAmountBtn = document.getElementById('saveAmountSegmentationBtn');
         if (saveAmountBtn) {
             saveAmountBtn.addEventListener('click', saveAmountSegmentation);
