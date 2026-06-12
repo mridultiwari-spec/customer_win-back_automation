@@ -55,7 +55,51 @@ if (!$data) {
         ':status' => 'active'
     ));
 }
+function areWebhooksRegistered($pdo, $shop)
+{
+    try {
+        $stmt = $pdo->prepare("SELECT COUNT(*) as count FROM shop_webhooks WHERE shop = :shop AND status = 'active'");
+        $stmt->execute(array(':shop' => $shop));
+        $result = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $result['count'] >= 5;
+    } catch (Exception $e) {
+        return false;
+    }
+}
+function registerShopifyWebhook($shop, $access_token, $topic, $address)
+{
+    $query = array(
+        'webhook' => array(
+            'topic' => $topic,
+            'address' => $address,
+            'format' => 'json'
+        )
+    );
 
+    $data = json_encode($query);
+    $url = "https://{$shop}/admin/api/2024-01/webhooks.json";
+
+    $ch = curl_init();
+    curl_setopt($ch, CURLOPT_URL, $url);
+    curl_setopt($ch, CURLOPT_POST, 1);
+    curl_setopt($ch, CURLOPT_POSTFIELDS, $data);
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_HTTPHEADER, array(
+        "Content-Type: application/json",
+        "X-Shopify-Access-Token: " . $access_token
+    ));
+
+    $result = curl_exec($ch);
+    $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    if ($http_code == 201) {
+        $response = json_decode($result, true);
+        return array('success' => true, 'webhook_id' => $response['webhook']['id']);
+    }
+
+    return array('success' => false, 'error' => "HTTP Code: " . $http_code);
+}
 if (isset($_GET['bootstrap_token']) && $_GET['bootstrap_token'] == '1') {
     header('Content-Type: application/json');
     try {
@@ -98,7 +142,62 @@ if (isset($_GET['bootstrap_token']) && $_GET['bootstrap_token'] == '1') {
     }
     exit;
 }
+try {
+    if (!areWebhooksRegistered($pdo, $shop)) {
 
+        $webhookSessionToken = get_bearer_token_php53();
+        $tokenResult = get_valid_shop_access_token_php53(
+            $pdo,
+            'shops',
+            $shop,
+            $api_key,
+            $api_secret,
+            $webhookSessionToken,
+            false
+        );
+
+        if ($tokenResult['success']) {
+            $access_token = $tokenResult['access_token'];
+            $webhook_base_url = rtrim($app_url, '/');
+
+            $webhooks = array(
+                'orders/create' => $webhook_base_url . '/webhooks/orders_create.php',
+                'customers/create' => $webhook_base_url . '/webhooks/customers_create.php',
+                'customers/update' => $webhook_base_url . '/webhooks/customers_update.php',
+                //'orders/update' => $webhook_base_url . '/webhooks/orders_update.php',
+                'orders/cancelled' => $webhook_base_url . '/webhooks/orders_cancelled.php'
+            );
+
+            foreach ($webhooks as $topic => $address) {
+
+                $stmt = $pdo->prepare("SELECT id FROM shop_webhooks WHERE shop = :shop AND topic = :topic AND status = 'active'");
+                $stmt->execute(array(':shop' => $shop, ':topic' => $topic));
+
+                if (!$stmt->fetch()) {
+
+                    $result = registerShopifyWebhook($shop, $access_token, $topic, $address);
+
+                    if ($result['success']) {
+
+                        $stmt = $pdo->prepare("INSERT INTO shop_webhooks (shop, topic, webhook_id, address, status, registered_at) 
+                                               VALUES (:shop, :topic, :webhook_id, :address, 'active', NOW())");
+                        $stmt->execute(array(
+                            ':shop' => $shop,
+                            ':topic' => $topic,
+                            ':webhook_id' => $result['webhook_id'],
+                            ':address' => $address
+                        ));
+                        error_log("Webhook registered: {$topic} for {$shop}");
+                    } else {
+                        error_log("Failed to register webhook {$topic} for {$shop}: " . $result['error']);
+                    }
+                }
+            }
+        }
+    }
+} catch (Exception $e) {
+    error_log("Webhook registration error: " . $e->getMessage());
+}
 $totalCustomers = 0;
 $vipCount = 0;
 $regularCount = 0;
@@ -132,6 +231,8 @@ try {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="shopify-api-key" content="<?php echo htmlspecialchars($api_key, ENT_QUOTES, 'UTF-8'); ?>">
+    <script src="https://cdn.shopify.com/shopifycloud/app-bridge.js"></script>
     <title>Customer Win-Back Automation</title>
     <link rel="stylesheet" href="<?php echo htmlspecialchars($app_url, ENT_QUOTES, 'UTF-8'); ?>/assets/css/index.css">
 </head>
@@ -175,9 +276,46 @@ try {
                 </div>
             </div>
 
-            <div class="customer-card">
-                <div style="padding: 20px; text-align: center; color: #5c5f62;">
-                    Campaign performance charts will appear here
+            <!-- How It Works Section -->
+            <div class="info-card">
+                <div class="info-card-header">
+                    <h3 class="info-card-title">How Win-Back Automation Works</h3>
+                    <p class="info-card-description">Automatically re-engage inactive customers with personalized emails
+                    </p>
+                </div>
+                <div class="steps-container">
+                    <div class="step-item">
+                        <div class="step-number">1</div>
+                        <div class="step-content">
+                            <h4>Customer Sync</h4>
+                            <p>Automatically sync customers from your Shopify store. Customers are categorized as VIP,
+                                Regular, or New based on your segmentation rules.</p>
+                        </div>
+                    </div>
+                    <div class="step-item">
+                        <div class="step-number">2</div>
+                        <div class="step-content">
+                            <h4>Track Inactivity</h4>
+                            <p>Monitor customer purchase activity. When a customer hasn't made a purchase for the
+                                configured number of days, they become eligible for win-back emails.</p>
+                        </div>
+                    </div>
+                    <div class="step-item">
+                        <div class="step-number">3</div>
+                        <div class="step-content">
+                            <h4>Personalized Templates</h4>
+                            <p>Create custom email templates for each customer segment. Use dynamic variables like
+                                {{customer_name}}, {{discount_code}}, and more.</p>
+                        </div>
+                    </div>
+                    <div class="step-item">
+                        <div class="step-number">4</div>
+                        <div class="step-content">
+                            <h4>Automated Sending</h4>
+                            <p>The system checks daily for eligible customers and automatically sends personalized
+                                win-back emails using your SMTP configuration.</p>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -191,9 +329,9 @@ try {
             <div class="customer-card">
                 <div class="customer-filters">
                     <button class="filter-btn active" data-filter="all">All</button>
-                    <button class="filter-btn" data-filter="vip">VIP (10+ orders)</button>
-                    <button class="filter-btn" data-filter="regular">Regular (3-9 orders)</button>
-                    <button class="filter-btn" data-filter="new">New (1-2 orders)</button>
+                    <button class="filter-btn" data-filter="vip">VIP</button>
+                    <button class="filter-btn" data-filter="regular">Regular</button>
+                    <button class="filter-btn" data-filter="new">New</button>
                 </div>
                 <div id="customerTable">
                     <?php if ($totalCustomers == 0): ?>
@@ -216,24 +354,21 @@ try {
             </div>
 
             <div class="template-container" style="display: grid; grid-template-columns: 1fr 300px; gap: 24px;">
-                <!-- Left Panel - Form -->
                 <div class="customer-card">
                     <div style="padding: 20px;">
                         <div id="templateMessage"
                             style="display: none; margin-bottom: 20px; padding: 12px; border-radius: 6px;"></div>
-
-                        <!-- Template Type Selector -->
                         <div
                             style="margin-bottom: 24px; display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap;">
                             <div style="display: flex; gap: 12px;">
                                 <button class="template-type-btn active" data-template-type="vip"
-                                    style="padding: 8px 20px; background: #5c6ac4; color: white; border: none; border-radius: 6px; cursor: pointer;">👑
+                                    style="padding: 8px 20px; background: #5c6ac4; color: white; border: none; border-radius: 6px; cursor: pointer;">
                                     VIP Template</button>
                                 <button class="template-type-btn" data-template-type="regular"
-                                    style="padding: 8px 20px; background: white; color: #202223; border: 1px solid #c9cccf; border-radius: 6px; cursor: pointer;">⭐
+                                    style="padding: 8px 20px; background: white; color: #202223; border: 1px solid #c9cccf; border-radius: 6px; cursor: pointer;">
                                     Regular Template</button>
                                 <button class="template-type-btn" data-template-type="new"
-                                    style="padding: 8px 20px; background: white; color: #202223; border: 1px solid #c9cccf; border-radius: 6px; cursor: pointer;">🌱
+                                    style="padding: 8px 20px; background: white; color: #202223; border: 1px solid #c9cccf; border-radius: 6px; cursor: pointer;">
                                     New Template</button>
                             </div>
                             <div class="template-status" style="display: flex; align-items: center; gap: 12px;">
@@ -244,8 +379,6 @@ try {
                                 </label>
                             </div>
                         </div>
-
-                        <!-- Form Fields -->
                         <div class="editor-group" style="margin-bottom: 20px;">
                             <label
                                 style="display: block; font-size: 13px; font-weight: 500; margin-bottom: 8px;">Subject
@@ -278,14 +411,16 @@ try {
                         </div>
                     </div>
                 </div>
-
-                <!-- Right Panel - Variables -->
                 <div class="customer-card">
                     <div style="padding: 20px;">
-                        <h3 style="font-size: 16px; font-weight: 600; margin-bottom: 16px;">📋 Available Variables</h3>
-                        <p style="font-size: 12px; color: #5c5f62; margin-bottom: 16px;">Click on any variable to copy
-                            it</p>
-
+                        <h3 style="font-size: 16px; font-weight: 600; margin-bottom: 16px;">Available Variables</h3>
+                        <div style="display: flex; flex-direction: column; gap: 8px;">
+                            <p style="font-size: 12px; color: #2c6e9e; margin: 0;">
+                                <strong>Tip:</strong> Click on any variable above to insert it at the cursor position
+                                in the message field.
+                            </p>
+                        </div>
+                        <div><p></p></div>
                         <div style="display: flex; flex-direction: column; gap: 8px;">
                             <div class="variable-item" data-variable="{{customer_name}}"
                                 style="padding: 10px; background: #f1f2f4; border-radius: 6px; cursor: pointer; font-family: monospace; font-size: 13px; transition: background 0.2s;">
@@ -336,13 +471,6 @@ try {
                                 {{unsubscribe_link}} - Unsubscribe link
                             </div>
                         </div>
-
-                        <div style="margin-top: 20px; padding: 12px; background: #eaf4ff; border-radius: 6px;">
-                            <p style="font-size: 12px; color: #2c6e9e; margin: 0;">
-                                💡 <strong>Tip:</strong> Click on any variable above to insert it at the cursor position
-                                in the message field.
-                            </p>
-                        </div>
                     </div>
                 </div>
             </div>
@@ -353,9 +481,118 @@ try {
                 <h1 class="section-title">Campaign Settings</h1>
                 <p class="section-description">Configure when to send win-back emails to different customer segments</p>
             </div>
+            <div class="customer-card" style="margin-bottom: 24px;">
+                <div style="padding: 20px;">
+                    <h3 style="font-size: 16px; font-weight: 600; margin-bottom: 16px;">Customer Segmentation Rules
+                    </h3>
+                    <p style="font-size: 13px; color: #5c5f62; margin-bottom: 20px;">Define how customers are classified
+                        into VIP, Regular, and New segments</p>
 
+                    <div id="segmentationMessage"
+                        style="display: none; margin-bottom: 20px; padding: 12px; border-radius: 6px;"></div>
+                    <div id="reSyncNotification"
+                        style="display: none; margin-bottom: 20px; padding: 15px; border-radius: 6px; background: #eaf4ff; border: 1px solid #2c6e9e;">
+                        <div
+                            style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
+                            <div>
+                                <strong style="color: #2c6e9e;">Segmentation Rules Updated!</strong>
+                                <p style="margin: 5px 0 0 0; font-size: 13px; color: #5c5f62;">Customer categories need
+                                    to be recalculated based on new rules.</p>
+                            </div>
+                            <button class="btn-primary" id="reSyncBtn" style="background: #2c6e9e;">
+                                Re-sync Customers Now
+                            </button>
+                        </div>
+                    </div>
+                    <div style="display: flex; gap: 12px; margin-bottom: 24px; border-bottom: 1px solid #e1e3e5;">
+                        <button class="segmentation-tab-btn active" data-segmentation-type="orders"
+                            style="padding: 10px 20px; background: none; border: none; cursor: pointer; font-size: 14px; font-weight: 500; color: #2c6e9e; border-bottom: 2px solid #2c6e9e;">
+                            Based on Number of Orders
+                        </button>
+                        <button class="segmentation-tab-btn" data-segmentation-type="amount"
+                            style="padding: 10px 20px; background: none; border: none; cursor: pointer; font-size: 14px; font-weight: 500; color: #5c5f62; border-bottom: 2px solid transparent;">
+                            Based on Total Spent Amount
+                        </button>
+                    </div>
+                    <div id="ordersBasedForm" class="segmentation-form">
+                        <div class="setting-row"
+                            style="display: flex; justify-content: space-between; align-items: center; padding: 16px 0; border-bottom: 1px solid #e1e3e5;">
+                            <div>
+                                <h4 style="margin-bottom: 4px;">VIP Customers</h4>
+                                <p style="font-size: 12px; color: #5c5f62;">Customers with minimum orders</p>
+                            </div>
+                            <div class="setting-value">
+                                <input type="number" id="vipMinOrders" min="1" max="100" value="0"
+                                    style="width: 100px; padding: 6px; border: 1px solid #c9cccf; border-radius: 4px;">
+                                <span>+ orders</span>
+                            </div>
+                        </div>
+
+                        <div class="setting-row"
+                            style="display: flex; justify-content: space-between; align-items: center; padding: 16px 0;">
+                            <div>
+                                <h4 style="margin-bottom: 4px;">Regular Customers</h4>
+                                <p style="font-size: 12px; color: #5c5f62;">Customers with minimum orders (VIP threshold
+                                    - 1)</p>
+                            </div>
+                            <div class="setting-value">
+                                <input type="number" id="regularMinOrders" min="1" max="99" value="0"
+                                    style="width: 100px; padding: 6px; border: 1px solid #c9cccf; border-radius: 4px;">
+                                <span>+ orders</span>
+                            </div>
+                        </div>
+
+                        <div style="margin-top: 24px; text-align: right;">
+                            <button class="btn-primary" id="saveOrdersSegmentationBtn">Save Order-Based Rules</button>
+                        </div>
+                    </div>
+                    <div id="amountBasedForm" class="segmentation-form" style="display: none;">
+                        <div class="setting-row"
+                            style="display: flex; justify-content: space-between; align-items: center; padding: 16px 0; border-bottom: 1px solid #e1e3e5;">
+                            <div>
+                                <h4 style="margin-bottom: 4px;">VIP Customers</h4>
+                                <p style="font-size: 12px; color: #5c5f62;">Customers with minimum total spent</p>
+                            </div>
+                            <div class="setting-value">
+                                <span>$</span>
+                                <input type="number" id="vipMinAmount" min="0" step="0.01" value="0.00"
+                                    style="width: 120px; padding: 6px; border: 1px solid #c9cccf; border-radius: 4px;">
+                            </div>
+                        </div>
+
+                        <div class="setting-row"
+                            style="display: flex; justify-content: space-between; align-items: center; padding: 16px 0;">
+                            <div>
+                                <h4 style="margin-bottom: 4px;">Regular Customers</h4>
+                                <p style="font-size: 12px; color: #5c5f62;">Customers with minimum total spent (VIP
+                                    threshold - 1)</p>
+                            </div>
+                            <div class="setting-value">
+                                <span>$</span>
+                                <input type="number" id="regularMinAmount" min="0" step="0.01" value="100.00"
+                                    style="width: 120px; padding: 6px; border: 1px solid #c9cccf; border-radius: 4px;">
+                            </div>
+                        </div>
+
+                        <div style="margin-top: 24px; text-align: right;">
+                            <button class="btn-primary" id="saveAmountSegmentationBtn">Save Amount-Based Rules</button>
+                        </div>
+                    </div>
+
+                    <div
+                        style="margin-top: 16px; padding: 12px; background: #fafafb; border-radius: 8px; border: 1px solid #e1e3e5;">
+                        <p style="font-size: 12px; color: #5c5f62; margin: 0;">
+                            <strong>Note:</strong> New customers are automatically defined as customers who don't
+                            meet the Regular threshold.
+                            Changes to segmentation rules will update customer classifications on the next sync.
+                        </p>
+                    </div>
+                </div>
+            </div>
             <div class="customer-card">
                 <div style="padding: 20px;">
+                    <h3 style="font-size: 16px; font-weight: 600; margin-bottom: 16px;"> Win-Back Email Timing</h3>
+
                     <div id="settingsMessage"
                         style="display: none; margin-bottom: 20px; padding: 12px; border-radius: 6px;"></div>
 
@@ -363,7 +600,8 @@ try {
                         style="display: flex; justify-content: space-between; align-items: center; padding: 16px 0; border-bottom: 1px solid #e1e3e5;">
                         <div>
                             <h4 style="margin-bottom: 4px;">VIP Customers</h4>
-                            <p style="font-size: 12px; color: #5c5f62;">Customers with 10+ orders</p>
+                            <p style="font-size: 12px; color: #5c5f62;">Customers with high purchase frequency/amount
+                            </p>
                         </div>
                         <div class="setting-value">
                             <span>Send email after</span>
@@ -377,7 +615,7 @@ try {
                         style="display: flex; justify-content: space-between; align-items: center; padding: 16px 0; border-bottom: 1px solid #e1e3e5;">
                         <div>
                             <h4 style="margin-bottom: 4px;">Regular Customers</h4>
-                            <p style="font-size: 12px; color: #5c5f62;">Customers with 3-9 orders</p>
+                            <p style="font-size: 12px; color: #5c5f62;">Customers with moderate purchase history</p>
                         </div>
                         <div class="setting-value">
                             <span>Send email after</span>
@@ -391,7 +629,7 @@ try {
                         style="display: flex; justify-content: space-between; align-items: center; padding: 16px 0;">
                         <div>
                             <h4 style="margin-bottom: 4px;">New Customers</h4>
-                            <p style="font-size: 12px; color: #5c5f62;">Customers with 1-2 orders</p>
+                            <p style="font-size: 12px; color: #5c5f62;">Customers with limited purchase history</p>
                         </div>
                         <div class="setting-value">
                             <span>Send email after</span>
@@ -402,7 +640,7 @@ try {
                     </div>
 
                     <div style="margin-top: 24px; text-align: right;">
-                        <button class="btn-primary" id="saveSettingsBtn">Save Settings</button>
+                        <button class="btn-primary" id="saveSettingsBtn">Save Campaign Settings</button>
                         <button class="btn-secondary" id="resetSettingsBtn" style="margin-left: 10px;">Reset to
                             Default</button>
                     </div>
@@ -421,9 +659,61 @@ try {
             </div>
         </div>
     </div>
+    <div id="changeCategoryModal" class="modal" style="display: none;">
+        <div class="modal-overlay"></div>
+        <div class="modal-container">
+            <div class="modal-header">
+                <h3 class="modal-title">Change Customer Category</h3>
+                <button class="modal-close" onclick="closeCategoryModal()">×</button>
+            </div>
+            <div class="modal-body">
+                <div id="modalWarningMessage" class="modal-warning" style="display: none;"></div>
+
+                <div class="customer-info-section">
+                    <h4>Customer Information</h4>
+                    <div class="info-row">
+                        <span class="info-label">Name:</span>
+                        <span class="info-value" id="modalCustomerNameDisplay"></span>
+                    </div>
+                    <div class="info-row">
+                        <span class="info-label">Email:</span>
+                        <span class="info-value" id="modalCustomerEmailDisplay"></span>
+                    </div>
+                    <div class="info-row">
+                        <span class="info-label">Current Category:</span>
+                        <span class="info-value" id="modalCurrentCategory"></span>
+                    </div>
+                    <div class="info-row">
+                        <span class="info-label">Total Orders:</span>
+                        <span class="info-value" id="modalTotalOrders"></span>
+                    </div>
+                    <div class="info-row">
+                        <span class="info-label">Total Spent:</span>
+                        <span class="info-value" id="modalTotalSpent"></span>
+                    </div>
+                </div>
+
+                <div class="category-change-section">
+                    <h4>Select New Category</h4>
+                    <div id="categoryButtons" class="category-buttons-container">
+                        <!-- Dynamic buttons will be inserted here -->
+                    </div>
+                </div>
+
+                <div class="warning-box">
+                    <strong>Important Notice:</strong>
+                    <p id="warningText">Changing customer category will affect which win-back emails they receive in the
+                        future.</p>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn-secondary" onclick="closeCategoryModal()">Cancel</button>
+            </div>
+        </div>
+    </div>
     <script>
-        // Template variables
         var currentTemplateType = 'vip';
+        var rulesChanged = false;
         var templateModified = false;
         var originalTemplate = {
             is_enabled: 1,
@@ -431,11 +721,8 @@ try {
             message: '',
             discount_code: ''
         };
-
-        // Load template from database
         function loadTemplate(templateType) {
             var url = basePath + '/api/save_template.php?shop=' + encodeURIComponent(shopName) + '&template_type=' + templateType;
-
             fetch(url)
                 .then(function (response) { return response.json(); })
                 .then(function (data) {
@@ -452,14 +739,10 @@ try {
                     console.error('Error loading template:', error);
                 });
         }
-
-        // Show toast notification
         function showToast(message, isError) {
-            // Check if Shopify App Bridge is available
             if (typeof Shopify !== 'undefined' && Shopify.toast) {
                 Shopify.toast.show(message, isError);
             } else {
-                // Fallback custom toast
                 var toast = document.createElement('div');
                 toast.className = 'shopify-toast';
                 toast.style.background = isError ? '#d82c0d' : '#1a1c1e';
@@ -470,8 +753,6 @@ try {
                 }, 3000);
             }
         }
-
-        // Insert variable at cursor position
         function insertVariable(variable) {
             var messageField = document.getElementById('templateMessageBody');
             var start = messageField.selectionStart;
@@ -482,8 +763,6 @@ try {
             messageField.focus();
             messageField.setSelectionRange(start + variable.length, start + variable.length);
             templateModified = true;
-
-            // Copy to clipboard
             var tempInput = document.createElement('input');
             tempInput.value = variable;
             document.body.appendChild(tempInput);
@@ -493,8 +772,6 @@ try {
 
             showToast('✓ ' + variable + ' copied successfully!', false);
         }
-
-        // Save template
         function saveTemplate() {
             var isEnabled = document.getElementById('templateEnabled').checked ? 1 : 0;
             var subject = document.getElementById('templateSubject').value.trim();
@@ -539,14 +816,10 @@ try {
                     showToast('Error saving template: ' + error.message, true);
                 });
         }
-
-        // Preview email
         function previewTemplate() {
             var subject = document.getElementById('templateSubject').value;
             var message = document.getElementById('templateMessageBody').value;
             var discountCode = document.getElementById('discountCode').value;
-
-            // Create preview modal
             var modalHtml = '<div id="previewModal" style="position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); z-index: 1000; display: flex; align-items: center; justify-content: center;">' +
                 '<div style="background: white; border-radius: 12px; width: 90%; max-width: 600px; max-height: 80vh; overflow: auto;">' +
                 '<div style="padding: 20px; border-bottom: 1px solid #e1e3e5; display: flex; justify-content: space-between; align-items: center;">' +
@@ -574,8 +847,6 @@ try {
                 }
             });
         }
-
-        // Track template changes
         function trackTemplateChanges() {
             var enabledCheckbox = document.getElementById('templateEnabled');
             var subjectInput = document.getElementById('templateSubject');
@@ -600,8 +871,6 @@ try {
             messageTextarea.addEventListener('input', checkChanges);
             discountInput.addEventListener('input', checkChanges);
         }
-
-        // Template type switcher
         function attachTemplateTypeSwitcher() {
             var typeBtns = document.querySelectorAll('.template-type-btn');
             for (var i = 0; i < typeBtns.length; i++) {
@@ -624,8 +893,6 @@ try {
                 });
             }
         }
-
-        // Attach variable click handlers
         function attachVariableHandlers() {
             var variables = document.querySelectorAll('.variable-item');
             for (var i = 0; i < variables.length; i++) {
@@ -636,8 +903,6 @@ try {
                 });
             }
         }
-
-        // Template event listeners
         var saveTemplateBtn = document.getElementById('saveTemplateBtn');
         if (saveTemplateBtn) {
             saveTemplateBtn.addEventListener('click', saveTemplate);
@@ -659,6 +924,7 @@ try {
         var totalPages = 1;
         var searchTimeout = null;
         var searchHasFocus = false;
+        var searchResultsCount = 0;
         var settingsModified = false;
         var originalSettings = {
             vip_days: 90,
@@ -687,6 +953,293 @@ try {
                     loadSettings();
                 }
             });
+        }
+        var segmentationModified = false;
+        var currentSegmentationType = 'orders';
+        var originalSegmentation = {
+            segmentation_type: 'orders',
+            vip_min_orders: 10,
+            regular_min_orders: 3,
+            vip_min_amount: 500.00,
+            regular_min_amount: 100.00
+        };
+        function loadSegmentationRules() {
+            var url = basePath + '/api/save_segmentation_rules.php?shop=' + encodeURIComponent(shopName);
+
+            fetch(url)
+                .then(function (response) { return response.json(); })
+                .then(function (data) {
+                    if (data.success && data.rules) {
+                        originalSegmentation = data.rules;
+                        currentSegmentationType = data.rules.segmentation_type;
+                        document.getElementById('vipMinOrders').value = data.rules.vip_min_orders;
+                        document.getElementById('regularMinOrders').value = data.rules.regular_min_orders;
+                        document.getElementById('vipMinAmount').value = data.rules.vip_min_amount;
+                        document.getElementById('regularMinAmount').value = data.rules.regular_min_amount;
+                        showSegmentationTab(currentSegmentationType);
+                        segmentationModified = false;
+                    }
+                })
+                .catch(function (error) {
+                    console.error('Error loading segmentation rules:', error);
+                });
+        }
+        function showSegmentationTab(segmentationType) {
+            var ordersForm = document.getElementById('ordersBasedForm');
+            var amountForm = document.getElementById('amountBasedForm');
+            var tabs = document.querySelectorAll('.segmentation-tab-btn');
+
+            if (segmentationType === 'orders') {
+                if (ordersForm) ordersForm.style.display = 'block';
+                if (amountForm) amountForm.style.display = 'none';
+                currentSegmentationType = 'orders';
+                for (var i = 0; i < tabs.length; i++) {
+                    if (tabs[i].dataset.segmentationType === 'orders') {
+                        tabs[i].classList.add('active');
+                        tabs[i].style.color = '#2c6e9e';
+                        tabs[i].style.borderBottom = '2px solid #2c6e9e';
+                    } else {
+                        tabs[i].classList.remove('active');
+                        tabs[i].style.color = '#5c5f62';
+                        tabs[i].style.borderBottom = '2px solid transparent';
+                    }
+                }
+            } else {
+                if (ordersForm) ordersForm.style.display = 'none';
+                if (amountForm) amountForm.style.display = 'block';
+                currentSegmentationType = 'amount';
+                for (var i = 0; i < tabs.length; i++) {
+                    if (tabs[i].dataset.segmentationType === 'amount') {
+                        tabs[i].classList.add('active');
+                        tabs[i].style.color = '#2c6e9e';
+                        tabs[i].style.borderBottom = '2px solid #2c6e9e';
+                    } else {
+                        tabs[i].classList.remove('active');
+                        tabs[i].style.color = '#5c5f62';
+                        tabs[i].style.borderBottom = '2px solid transparent';
+                    }
+                }
+            }
+        }
+        function showSegmentationMessage(message, isError) {
+            var messageDiv = document.getElementById('segmentationMessage');
+            if (messageDiv) {
+                messageDiv.style.display = 'block';
+                messageDiv.style.background = isError ? '#fef3e9' : '#e9f5ef';
+                messageDiv.style.border = isError ? '1px solid #f6b26b' : '1px solid #56ad6a';
+                messageDiv.style.color = isError ? '#946600' : '#2c6e2f';
+                messageDiv.innerHTML = (isError ? '❌ ' : '✅ ') + message;
+
+                setTimeout(function () {
+                    messageDiv.style.display = 'none';
+                }, 3000);
+            }
+        }
+        function saveOrdersSegmentation() {
+            var vipMinOrders = parseInt(document.getElementById('vipMinOrders').value);
+            var regularMinOrders = parseInt(document.getElementById('regularMinOrders').value);
+            if (vipMinOrders <= regularMinOrders) {
+                showSegmentationMessage('VIP minimum orders must be greater than Regular minimum orders', true);
+                return;
+            }
+            if (vipMinOrders < 1 || regularMinOrders < 1) {
+                showSegmentationMessage('Minimum orders must be at least 1', true);
+                return;
+            }
+            var rulesData = {
+                segmentation_type: 'orders',
+                vip_min_orders: vipMinOrders,
+                regular_min_orders: regularMinOrders,
+                vip_min_amount: parseFloat(document.getElementById('vipMinAmount').value),
+                regular_min_amount: parseFloat(document.getElementById('regularMinAmount').value)
+            };
+            saveSegmentationRulesToServer(rulesData, 'orders');
+        }
+        function saveAmountSegmentation() {
+            var vipMinAmount = parseFloat(document.getElementById('vipMinAmount').value);
+            var regularMinAmount = parseFloat(document.getElementById('regularMinAmount').value);
+            if (vipMinAmount <= regularMinAmount) {
+                showSegmentationMessage('VIP minimum amount must be greater than Regular minimum amount', true);
+                return;
+            }
+            if (vipMinAmount < 0 || regularMinAmount < 0) {
+                showSegmentationMessage('Minimum amount cannot be negative', true);
+                return;
+            }
+            var rulesData = {
+                segmentation_type: 'amount',
+                vip_min_orders: parseInt(document.getElementById('vipMinOrders').value),
+                regular_min_orders: parseInt(document.getElementById('regularMinOrders').value),
+                vip_min_amount: vipMinAmount,
+                regular_min_amount: regularMinAmount
+            };
+            saveSegmentationRulesToServer(rulesData, 'amount');
+        }
+        function saveSegmentationRulesToServer(rulesData, type) {
+            var url = basePath + '/api/save_segmentation_rules.php?shop=' + encodeURIComponent(shopName);
+            var saveBtn = (type === 'orders') ? document.getElementById('saveOrdersSegmentationBtn') : document.getElementById('saveAmountSegmentationBtn');
+            var originalText = saveBtn.innerHTML;
+            saveBtn.innerHTML = 'Saving...';
+            saveBtn.disabled = true;
+
+            fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(rulesData)
+            })
+                .then(function (response) { return response.json(); })
+                .then(function (data) {
+                    saveBtn.innerHTML = originalText;
+                    saveBtn.disabled = false;
+
+                    if (data.success) {
+                        originalSegmentation = rulesData;
+                        currentSegmentationType = type;
+                        segmentationModified = false;
+                        showSegmentationMessage(data.message, false);
+
+                        var rulesChangedFlag = false;
+
+                        if (type === 'orders') {
+                            if (parseInt(rulesData.vip_min_orders) !== originalSegmentation.vip_min_orders ||
+                                parseInt(rulesData.regular_min_orders) !== originalSegmentation.regular_min_orders) {
+                                rulesChangedFlag = true;
+                            }
+                        } else {
+                            if (parseFloat(rulesData.vip_min_amount) !== parseFloat(originalSegmentation.vip_min_amount) ||
+                                parseFloat(rulesData.regular_min_amount) !== parseFloat(originalSegmentation.regular_min_amount)) {
+                                rulesChangedFlag = true;
+                            }
+                        }
+                        if (rulesData.segmentation_type !== originalSegmentation.segmentation_type) {
+                            rulesChangedFlag = true;
+                        }
+                        if (rulesChangedFlag) {
+                            showReSyncNotification(true);
+                            rulesChanged = true;
+                        }
+                    } else {
+                        showSegmentationMessage(data.message, true);
+                    }
+                })
+                .catch(function (error) {
+                    saveBtn.innerHTML = originalText;
+                    saveBtn.disabled = false;
+                    showSegmentationMessage('Error saving segmentation rules: ' + error.message, true);
+                });
+        }
+        var reSyncBtn = document.getElementById('reSyncBtn');
+        if (reSyncBtn) {
+            reSyncBtn.addEventListener('click', reSyncCustomers);
+        }
+        function checkIfReSyncNeeded() {
+            var url = basePath + '/api/check_segmentation_sync.php?shop=' + encodeURIComponent(shopName);
+
+            fetch(url)
+                .then(function (response) { return response.json(); })
+                .then(function (data) {
+                    if (data.needs_resync) {
+                        showReSyncNotification(true);
+                        rulesChanged = true;
+                    }
+                })
+                .catch(function (error) {
+                    console.error('Error checking sync status:', error);
+                });
+        }
+
+        function attachSegmentationTabHandlers() {
+            var tabs = document.querySelectorAll('.segmentation-tab-btn');
+            for (var i = 0; i < tabs.length; i++) {
+                var tab = tabs[i];
+                tab.addEventListener('click', function () {
+                    var segmentationType = this.dataset.segmentationType;
+                    showSegmentationTab(segmentationType);
+                });
+            }
+        }
+        function trackSegmentationChanges() {
+            var vipMinOrders = document.getElementById('vipMinOrders');
+            var regularMinOrders = document.getElementById('regularMinOrders');
+            var vipMinAmount = document.getElementById('vipMinAmount');
+            var regularMinAmount = document.getElementById('regularMinAmount');
+
+            if (!vipMinOrders) return;
+
+            function checkSegmentationChanges() {
+                if (currentSegmentationType !== originalSegmentation.segmentation_type ||
+                    parseInt(vipMinOrders.value) !== originalSegmentation.vip_min_orders ||
+                    parseInt(regularMinOrders.value) !== originalSegmentation.regular_min_orders ||
+                    parseFloat(vipMinAmount.value) !== parseFloat(originalSegmentation.vip_min_amount) ||
+                    parseFloat(regularMinAmount.value) !== parseFloat(originalSegmentation.regular_min_amount)) {
+                    segmentationModified = true;
+                } else {
+                    segmentationModified = false;
+                }
+            }
+
+            vipMinOrders.addEventListener('input', checkSegmentationChanges);
+            regularMinOrders.addEventListener('input', checkSegmentationChanges);
+            vipMinAmount.addEventListener('input', checkSegmentationChanges);
+            regularMinAmount.addEventListener('input', checkSegmentationChanges);
+        }
+        var rulesChanged = false;
+        function showReSyncNotification(show) {
+            var notificationDiv = document.getElementById('reSyncNotification');
+            if (notificationDiv) {
+                notificationDiv.style.display = show ? 'block' : 'none';
+            }
+        }
+        function reSyncCustomers() {
+            var reSyncBtn = document.getElementById('reSyncBtn');
+            var originalText = reSyncBtn.innerHTML;
+
+            reSyncBtn.innerHTML = 'Recalculating...';
+            reSyncBtn.classList.add('loading');
+            reSyncBtn.disabled = true;
+
+            var url = basePath + '/api/recalculate_categories.php?shop=' + encodeURIComponent(shopName);
+
+            fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' }
+            })
+                .then(function (response) { return response.json(); })
+                .then(function (data) {
+
+                    reSyncBtn.innerHTML = originalText;
+                    reSyncBtn.classList.remove('loading');
+                    reSyncBtn.disabled = false;
+
+                    if (data.success) {
+                        showSegmentationMessage(
+                            '✅ ' + data.message + ' Updated: VIP: ' + data.details.vip +
+                            ', Regular: ' + data.details.regular + ', New: ' + data.details.new,
+                            false
+                        );
+
+                        showReSyncNotification(false);
+                        rulesChanged = false;
+                        updateDashboardCounts();
+                        if (document.getElementById('customers').classList.contains('active')) {
+                            loadAllCustomers();
+                        }
+                    } else {
+                        showSegmentationMessage('Recalculation failed: ' + data.message, true);
+                    }
+                })
+                .catch(function (error) {
+                    reSyncBtn.innerHTML = originalText;
+                    reSyncBtn.classList.remove('loading');
+                    reSyncBtn.disabled = false;
+                    showSegmentationMessage('Error: ' + error.message, true);
+                });
+        }
+
+        function updateDashboardCounts() {
+            setTimeout(function () {
+                window.location.reload();
+            }, 2000);
         }
         function attachFilterButtons() {
             var filterBtns = document.querySelectorAll('#customers .filter-btn');
@@ -815,14 +1368,242 @@ try {
         }
 
         window.addEventListener('beforeunload', function (e) {
-            if (settingsModified) {
-                var message = 'You have unsaved changes in your campaign settings. Are you sure you want to leave?';
+            if (settingsModified || segmentationModified) {
+                var message = 'You have unsaved changes. Are you sure you want to leave?';
                 e.returnValue = message;
                 return message;
             }
         });
+        function attachChangeCategoryButtons() {
+            var changeBtns = document.querySelectorAll('.change-category-btn');
+            for (var i = 0; i < changeBtns.length; i++) {
+                changeBtns[i].addEventListener('click', function () {
+                    var customerData = this.dataset.customer;
+                    if (customerData) {
+                        var customer = JSON.parse(customerData);
+                        openCategoryModal(customer);
+                    }
+                });
+            }
+        }
+        function openCategoryModal(customer) {
+            var modal = document.getElementById('changeCategoryModal');
 
-        // Load all customers from database
+            document.getElementById('modalCustomerNameDisplay').innerHTML = escapeHtml(customer.first_name + ' ' + customer.last_name);
+            document.getElementById('modalCustomerEmailDisplay').innerHTML = escapeHtml(customer.email || 'N/A');
+            document.getElementById('modalCurrentCategory').innerHTML = '<span class="badge ' + getBadgeClass(customer.customer_type) + '">' + customer.customer_type.toUpperCase() + '</span>';
+            document.getElementById('modalTotalOrders').innerHTML = customer.total_orders || 0;
+            document.getElementById('modalTotalSpent').innerHTML = '$' + parseFloat(customer.total_spent || 0).toFixed(2);
+
+            modal.dataset.customerId = customer.id;
+            modal.dataset.currentType = customer.customer_type;
+
+            generateCategoryButtons(customer.customer_type);
+
+            modal.style.display = 'flex';
+        }
+        function getBadgeClass(customerType) {
+            if (customerType === 'vip') return 'badge-vip';
+            if (customerType === 'regular') return 'badge-regular';
+            return 'badge-new';
+        }
+        function generateCategoryButtons(currentType) {
+            var container = document.getElementById('categoryButtons');
+            var warningBox = document.querySelector('.warning-box p');
+            var buttonsHtml = '';
+
+            if (currentType === 'vip') {
+                buttonsHtml += '<button class="category-change-btn regular" data-new-type="regular">⬇️ Demote to Regular Customer</button>';
+                buttonsHtml += '<button class="category-change-btn new" data-new-type="new">⬇️ Demote to New Customer</button>';
+                warningBox.innerHTML = '⚠️ Demoting this customer will change their win-back email timing from VIP (higher threshold) to Regular or New (lower threshold). They will receive emails sooner after becoming inactive.';
+            }
+            else if (currentType === 'regular') {
+                buttonsHtml += '<button class="category-change-btn vip" data-new-type="vip">⬆️ Promote to VIP Customer</button>';
+                buttonsHtml += '<button class="category-change-btn new" data-new-type="new">⬇️ Demote to New Customer</button>';
+                warningBox.innerHTML = '⚠️ Promoting to VIP gives them higher inactivity threshold (more days before win-back email). Demoting to New makes them receive win-back emails sooner.';
+            }
+            else if (currentType === 'new') {
+                buttonsHtml += '<button class="category-change-btn vip" data-new-type="vip">⬆️ Promote to VIP Customer</button>';
+                buttonsHtml += '<button class="category-change-btn regular" data-new-type="regular">⬆️ Promote to Regular Customer</button>';
+                warningBox.innerHTML = '⚠️ Promoting this customer will increase their win-back email threshold (they will wait longer before receiving win-back emails).';
+            }
+
+            container.innerHTML = buttonsHtml;
+            var btns = document.querySelectorAll('.category-change-btn');
+            for (var i = 0; i < btns.length; i++) {
+                btns[i].addEventListener('click', function () {
+                    var newType = this.dataset.newType;
+                    var customerId = document.getElementById('changeCategoryModal').dataset.customerId;
+                    updateCustomerCategory(customerId, newType, currentType);
+                });
+            }
+        }
+        function updateCustomerCategory(customerId, newType, oldType) {
+            var modal = document.getElementById('changeCategoryModal');
+            var warningDiv = document.getElementById('modalWarningMessage');
+            warningDiv.style.display = 'block';
+            warningDiv.innerHTML = '⏳ Updating customer category...';
+            warningDiv.style.background = '#eaf4ff';
+            warningDiv.style.borderColor = '#2c6e9e';
+            warningDiv.style.color = '#2c6e9e';
+            var btns = document.querySelectorAll('.category-change-btn');
+            for (var i = 0; i < btns.length; i++) {
+                btns[i].disabled = true;
+                btns[i].style.opacity = '0.5';
+                btns[i].style.cursor = 'not-allowed';
+            }
+
+            var url = basePath + '/api/update_customer_category.php?shop=' + encodeURIComponent(shopName);
+
+            var requestData = {
+                customer_id: customerId,
+                new_type: newType,
+                old_type: oldType
+            };
+
+            fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(requestData)
+            })
+                .then(function (response) { return response.json(); })
+                .then(function (data) {
+                    if (data.success) {
+                        warningDiv.style.display = 'block';
+                        warningDiv.innerHTML = '✅ ' + data.message;
+                        warningDiv.style.background = '#e9f5ef';
+                        warningDiv.style.borderColor = '#56ad6a';
+                        warningDiv.style.color = '#2c6e2f';
+                        setTimeout(function () {
+                            closeCategoryModal();
+                            showToast('Customer category updated successfully!', false);
+                            loadAllCustomers();
+                            updateDashboardCounts();
+                        }, 1500);
+                    } else {
+                        warningDiv.style.display = 'block';
+                        warningDiv.innerHTML = '❌ ' + data.message;
+                        warningDiv.style.background = '#fef3e9';
+                        warningDiv.style.borderColor = '#f6b26b';
+                        warningDiv.style.color = '#946600';
+                        for (var i = 0; i < btns.length; i++) {
+                            btns[i].disabled = false;
+                            btns[i].style.opacity = '1';
+                        }
+                    }
+                })
+                .catch(function (error) {
+                    warningDiv.style.display = 'block';
+                    warningDiv.innerHTML = '❌ Error: ' + error.message;
+                    warningDiv.style.background = '#fef3e9';
+                    warningDiv.style.borderColor = '#f6b26b';
+                    warningDiv.style.color = '#946600';
+                    for (var i = 0; i < btns.length; i++) {
+                        btns[i].disabled = false;
+                        btns[i].style.opacity = '1';
+                    }
+                });
+        }
+        function closeCategoryModal() {
+            var modal = document.getElementById('changeCategoryModal');
+            modal.style.display = 'none';
+            var warningDiv = document.getElementById('modalWarningMessage');
+            warningDiv.style.display = 'none';
+            warningDiv.innerHTML = '';
+            delete modal.dataset.customerId;
+            delete modal.dataset.currentType;
+        }
+        function attachSearchHandlers() {
+            var searchInput = document.getElementById('searchInput');
+            var clearSearchBtn = document.getElementById('clearSearchBtn');
+            
+            if (searchInput) {
+                // Remove existing event listeners to prevent duplicates
+                var newSearchInput = searchInput.cloneNode(true);
+                searchInput.parentNode.replaceChild(newSearchInput, searchInput);
+                searchInput = newSearchInput;
+                
+                // Set value
+                searchInput.value = currentSearch;
+                
+                if (searchHasFocus) {
+                    searchInput.focus();
+                }
+                
+                // Add input event with debouncing
+                searchInput.addEventListener('input', function(e) {
+                    var searchValue = this.value;
+                    
+                    // Clear previous timeout
+                    if (searchTimeout) {
+                        clearTimeout(searchTimeout);
+                    }
+                    
+                    // Show typing indicator
+                    var clearBtn = document.getElementById('clearSearchBtn');
+                    if (clearBtn) {
+                        clearBtn.innerHTML = '⌛';
+                        clearBtn.style.opacity = '0.7';
+                    }
+                    
+                    // Debounce search
+                    searchTimeout = setTimeout(function() {
+                        currentSearch = searchValue;
+                        currentPage = 1;
+                        searchHasFocus = true;
+                        applyFiltersAndDisplay();
+                        
+                        // Reset clear button
+                        if (clearBtn) {
+                            clearBtn.innerHTML = '✕';
+                            clearBtn.style.opacity = '1';
+                        }
+                    }, 400);
+                });
+                
+                // Add keypress event for Enter key
+                searchInput.addEventListener('keypress', function(e) {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        if (searchTimeout) clearTimeout(searchTimeout);
+                        currentSearch = this.value;
+                        currentPage = 1;
+                        applyFiltersAndDisplay();
+                    }
+                });
+                
+                searchInput.addEventListener('focus', function() {
+                    searchHasFocus = true;
+                    this.style.borderColor = '#2c6e9e';
+                    this.style.boxShadow = '0 0 0 3px rgba(44, 110, 158, 0.1)';
+                });
+                
+                searchInput.addEventListener('blur', function() {
+                    searchHasFocus = false;
+                    this.style.borderColor = '#c9cccf';
+                    this.style.boxShadow = 'none';
+                });
+            }
+            
+            // Handle clear search button
+            if (clearSearchBtn) {
+                var newClearBtn = clearSearchBtn.cloneNode(true);
+                clearSearchBtn.parentNode.replaceChild(newClearBtn, clearSearchBtn);
+                clearSearchBtn = newClearBtn;
+                
+                clearSearchBtn.addEventListener('click', function() {
+                    var searchInput = document.getElementById('searchInput');
+                    if (searchInput) {
+                        searchInput.value = '';
+                        currentSearch = '';
+                        currentPage = 1;
+                        searchHasFocus = true;
+                        applyFiltersAndDisplay();
+                        showToast('Search cleared', false);
+                    }
+                });
+            }
+        }
         function loadAllCustomers() {
             var customerTableDiv = document.getElementById('customerTable');
             customerTableDiv.innerHTML = '<div style="text-align: center; padding: 40px;">Loading all customers...</div>';
@@ -853,37 +1634,72 @@ try {
         }
         function applyFiltersAndDisplay() {
             var typeFiltered = [];
+            
+            // First apply category filter
             for (var i = 0; i < allCustomers.length; i++) {
                 var customer = allCustomers[i];
                 if (currentFilter === 'all' || customer.customer_type === currentFilter) {
                     typeFiltered.push(customer);
                 }
             }
-
+            
+            // Then apply search filter with improved matching
             if (currentSearch !== '') {
-                var searchLower = currentSearch.toLowerCase();
+                var searchLower = currentSearch.toLowerCase().trim();
                 filteredCustomers = [];
+                searchResultsCount = 0;
+                
                 for (var i = 0; i < typeFiltered.length; i++) {
                     var customer = typeFiltered[i];
-                    var name = (customer.first_name || '') + ' ' + (customer.last_name || '');
-                    name = name.toLowerCase();
+                    
+                    // Create searchable fields
+                    var name = ((customer.first_name || '') + ' ' + (customer.last_name || '')).toLowerCase().trim();
                     var email = (customer.email || '').toLowerCase();
                     var phone = (customer.phone || '').toLowerCase();
-
-                    if (name.indexOf(searchLower) !== -1 ||
-                        email.indexOf(searchLower) !== -1 ||
-                        phone.indexOf(searchLower) !== -1) {
+                    var customerId = (customer.id || '').toString();
+                    var totalOrders = (customer.total_orders || '').toString();
+                    var totalSpent = (customer.total_spent || '').toString();
+                    
+                    // Check if search term matches any field
+                    var matches = false;
+                    
+                    // Exact matches (higher priority)
+                    if (name === searchLower || email === searchLower || phone === searchLower) {
+                        matches = true;
+                    }
+                    // Partial matches
+                    else if (name.indexOf(searchLower) !== -1 || 
+                             email.indexOf(searchLower) !== -1 || 
+                             phone.indexOf(searchLower) !== -1 ||
+                             customerId.indexOf(searchLower) !== -1 ||
+                             totalOrders.indexOf(searchLower) !== -1 ||
+                             totalSpent.indexOf(searchLower) !== -1) {
+                        matches = true;
+                    }
+                    // Search by individual name parts (first name or last name)
+                    else if (searchLower.indexOf(' ') === -1) {
+                        var firstName = (customer.first_name || '').toLowerCase();
+                        var lastName = (customer.last_name || '').toLowerCase();
+                        if (firstName.indexOf(searchLower) !== -1 || lastName.indexOf(searchLower) !== -1) {
+                            matches = true;
+                        }
+                    }
+                    
+                    if (matches) {
                         filteredCustomers.push(customer);
+                        searchResultsCount++;
                     }
                 }
             } else {
                 filteredCustomers = typeFiltered;
+                searchResultsCount = filteredCustomers.length;
             }
-
+            
+            // Update pagination
             totalPages = Math.ceil(filteredCustomers.length / itemsPerPage);
             if (totalPages === 0) totalPages = 1;
             if (currentPage > totalPages) currentPage = totalPages;
-
+            
             displayCustomers();
         }
         function displayCustomers() {
@@ -900,11 +1716,14 @@ try {
 
             var html = '<div class="customers-header">' +
                 '<div class="search-box">' +
-                '<input type="text" id="searchInput" placeholder="Search by name, email or phone..." value="' + escapeHtml(currentSearch) + '" autocomplete="off">' +
+                '<input type="text" id="searchInput" placeholder="Search by name, email, phone, orders or amount..." value="' + escapeHtml(currentSearch) + '" autocomplete="off">' +
                 '<button id="clearSearchBtn" class="clear-search" title="Clear search">✕</button>' +
                 '</div>' +
-                '<div class="customer-count-info">Showing ' + (startIndex + 1) + ' - ' + endIndex + ' of ' + filteredCustomers.length + ' customers</div>' +
-                '<div class="items-per-page">' +
+                '<div class="customer-count-info">' +
+                (currentSearch !== '' ? 
+                    'Found ' + searchResultsCount + ' customer' + (searchResultsCount !== 1 ? 's' : '') + ' matching "' + escapeHtml(currentSearch) + '"' : 
+                    'Showing ' + (startIndex + 1) + ' - ' + endIndex + ' of ' + filteredCustomers.length + ' customers'
+                ) +
                 '</div>' +
                 '</div>' +
                 '<div style="overflow-x: auto;">' +
@@ -919,6 +1738,7 @@ try {
                 '<th>Last Order</th>' +
                 '<th>Type</th>' +
                 '<th>Status</th>' +
+                '<th>Action</th>' +
                 '</tr>' +
                 '</thead>' +
                 '<tbody>';
@@ -944,7 +1764,8 @@ try {
                     '<td>' + totalSpent + '</td>' +
                     '<td>' + lastOrder + '</td>' +
                     '<td><span class="badge ' + badgeClass + '">' + customer.customer_type.toUpperCase() + '</span></td>' +
-                    '<td>' + (customer.status || 'not_sent') + '</td>' +
+                    '<td>' + (customer.winback_email_status || 'not_sent') + '</td>' +
+                    '<td class="action-cell"><button class="change-category-btn" data-customer=\'' + JSON.stringify(customer).replace(/'/g, "&#39;") + '\'>Change Category</button></td>' +
                     '</tr>';
             }
 
@@ -954,86 +1775,29 @@ try {
             html += '<div class="pagination">';
 
             if (currentPage > 1) {
-                html += '<button class="btn-secondary" onclick="goToPage(1)">« First</button>';
-                html += '<button class="btn-secondary" onclick="goToPage(' + (currentPage - 1) + ')">← Previous</button>';
+                html += '<button class="btn-secondary" onclick="goToPage(1)">First</button>';
+                html += '<button class="btn-secondary" onclick="goToPage(' + (currentPage - 1) + ')">Previous</button>';
             } else {
-                html += '<button class="btn-secondary" disabled style="opacity: 0.5;">« First</button>';
-                html += '<button class="btn-secondary" disabled style="opacity: 0.5;">← Previous</button>';
+                html += '<button class="btn-secondary" disabled>First</button>';
+                html += '<button class="btn-secondary" disabled>Previous</button>';
             }
 
-            html += '<span style="padding: 8px;">Page ' + currentPage + ' of ' + totalPages + '</span>';
+            html += '<span>Page ' + currentPage + ' of ' + totalPages + '</span>';
 
             if (currentPage < totalPages) {
-                html += '<button class="btn-secondary" onclick="goToPage(' + (currentPage + 1) + ')">Next →</button>';
-                html += '<button class="btn-secondary" onclick="goToPage(' + totalPages + ')">Last »</button>';
+                html += '<button class="btn-secondary" onclick="goToPage(' + (currentPage + 1) + ')">Next</button>';
+                html += '<button class="btn-secondary" onclick="goToPage(' + totalPages + ')">Last</button>';
             } else {
-                html += '<button class="btn-secondary" disabled style="opacity: 0.5;">Next →</button>';
-                html += '<button class="btn-secondary" disabled style="opacity: 0.5;">Last »</button>';
+                html += '<button class="btn-secondary" disabled>Next</button>';
+                html += '<button class="btn-secondary" disabled>Last</button>';
             }
 
             html += '</div>';
 
             customerTableDiv.innerHTML = html;
             attachFilterButtons();
-            var searchInput = document.getElementById('searchInput');
-            if (searchInput) {
-                if (searchHasFocus) {
-                    searchInput.focus();
-                    var len = searchInput.value.length;
-                    searchInput.setSelectionRange(len, len);
-                }
-
-                searchInput.addEventListener('input', function (e) {
-                    var searchValue = this.value;
-
-                    if (searchTimeout) {
-                        clearTimeout(searchTimeout);
-                    }
-
-                    var clearBtn = document.getElementById('clearSearchBtn');
-                    if (clearBtn && searchValue !== currentSearch) {
-                        clearBtn.innerHTML = '<span class="search-loading"></span>';
-                    }
-
-                    searchTimeout = setTimeout(function () {
-                        currentSearch = searchValue;
-                        currentPage = 1;
-                        searchHasFocus = true;
-                        applyFiltersAndDisplay();
-                    }, 300);
-                });
-
-                searchInput.addEventListener('focus', function () {
-                    searchHasFocus = true;
-                });
-
-                searchInput.addEventListener('blur', function () {
-                    searchHasFocus = false;
-                });
-            }
-
-            var clearSearchBtn = document.getElementById('clearSearchBtn');
-            if (clearSearchBtn) {
-                clearSearchBtn.addEventListener('click', function () {
-                    var searchInput = document.getElementById('searchInput');
-                    if (searchInput) {
-                        searchInput.value = '';
-                        currentSearch = '';
-                        currentPage = 1;
-                        searchHasFocus = true;
-                        applyFiltersAndDisplay();
-                    }
-                });
-            }
-
-            var itemsPerPageSelect = document.getElementById('itemsPerPageSelect');
-            if (itemsPerPageSelect) {
-                itemsPerPageSelect.addEventListener('change', function () {
-                    itemsPerPage = parseInt(this.value);
-                    currentPage = 1;
-                    applyFiltersAndDisplay();
-                });
-            }
+            attachChangeCategoryButtons();
+            attachSearchHandlers();
         }
 
         function goToPage(page) {
@@ -1044,35 +1808,52 @@ try {
         function showEmptyState(container) {
             var html = '<div class="empty-state"><p>';
             if (currentSearch !== '') {
-                html += 'No customers found matching "<strong>' + escapeHtml(currentSearch) + '</strong>".';
+                html += 'No customers found matching "<strong>' + escapeHtml(currentSearch) + '</strong>".<br><br>';
+                html += '<span style="font-size: 12px; color: #8c9196;">Try searching by name, email, phone number, order count, or total spent amount.</span>';
+            } else if (currentFilter !== 'all') {
+                html += 'No ' + currentFilter.toUpperCase() + ' customers found.';
             } else {
                 html += 'No customers found. Click "Start Sync" to load your customers.';
             }
             html += '</p>';
-
-            if (allCustomers.length === 0) {
+            
+            if (allCustomers.length === 0 && currentSearch === '') {
                 html += '<button class="btn-primary" id="startSyncBtn" style="margin-top: 16px;">Start Customer Sync</button>';
             }
-
+            
             if (currentSearch !== '') {
                 html += '<button class="btn-primary" id="clearSearchEmptyBtn" style="margin-top: 16px; margin-left: 10px;">Clear Search</button>';
             }
-
+            
+            if (currentFilter !== 'all' && currentSearch === '') {
+                html += '<button class="btn-primary" id="showAllCustomersBtn" style="margin-top: 16px; margin-left: 10px;">Show All Customers</button>';
+            }
+            
             html += '</div>';
             container.innerHTML = html;
-
+            
             var startSyncBtn = document.getElementById('startSyncBtn');
             if (startSyncBtn) {
                 startSyncBtn.addEventListener('click', startSync);
             }
-
+            
             var clearSearchEmptyBtn = document.getElementById('clearSearchEmptyBtn');
             if (clearSearchEmptyBtn) {
-                clearSearchEmptyBtn.addEventListener('click', function () {
+                clearSearchEmptyBtn.addEventListener('click', function() {
                     currentSearch = '';
                     currentPage = 1;
                     searchHasFocus = true;
                     applyFiltersAndDisplay();
+                });
+            }
+            
+            var showAllCustomersBtn = document.getElementById('showAllCustomersBtn');
+            if (showAllCustomersBtn) {
+                showAllCustomersBtn.addEventListener('click', function() {
+                    var allFilterBtn = document.querySelector('#customers .filter-btn[data-filter="all"]');
+                    if (allFilterBtn) {
+                        allFilterBtn.click();
+                    }
                 });
             }
         }
@@ -1083,6 +1864,11 @@ try {
             div.textContent = text;
             return div.innerHTML;
         }
+        
+        function escapeRegex(str) {
+            return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        }
+        
         function startSync() {
             var customerTableDiv = document.getElementById('customerTable');
             customerTableDiv.innerHTML = '<div style="text-align: center; padding: 40px;">' +
@@ -1114,7 +1900,7 @@ try {
 
                     if (data.success) {
                         customerTableDiv.innerHTML = '<div class="empty-state" style="color: #2c6e2f;">' +
-                            '<p>✅ <strong>Sync Complete!</strong></p>' +
+                            '<p><strong>Sync Complete!</strong></p>' +
                             '<p>' + data.message + '</p>' +
                             '<div style="margin-top: 20px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; max-width: 400px; margin-left: auto; margin-right: auto;">' +
                             '<div><strong>Fetched:</strong> ' + data.stats.fetched + '</div>' +
@@ -1140,7 +1926,7 @@ try {
                 .catch(function (error) {
                     clearInterval(interval);
                     customerTableDiv.innerHTML = '<div class="empty-state">' +
-                        '<p>❌ Error: ' + error.message + '</p>' +
+                        '<p>Error: ' + error.message + '</p>' +
                         '<button class="btn-primary" id="retrySync" style="margin-top: 16px;">Retry Sync</button>' +
                         '</div>';
                     var retrySync = document.getElementById('retrySync');
@@ -1173,7 +1959,19 @@ try {
         attachFilterButtons();
         loadSettings();
         trackSettingsChanges();
+        attachSegmentationTabHandlers();
+        loadSegmentationRules();
+        trackSegmentationChanges();
+
+        var saveOrdersBtn = document.getElementById('saveOrdersSegmentationBtn');
+        if (saveOrdersBtn) {
+            saveOrdersBtn.addEventListener('click', saveOrdersSegmentation);
+        }
+
+        var saveAmountBtn = document.getElementById('saveAmountSegmentationBtn');
+        if (saveAmountBtn) {
+            saveAmountBtn.addEventListener('click', saveAmountSegmentation);
+        }
     </script>
 </body>
-
 </html>

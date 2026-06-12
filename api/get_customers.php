@@ -25,7 +25,6 @@ if (!$shop) {
 $pdo = getDatabaseConnection();
 
 try {
-    // Fetch ALL customers (no pagination, no limit)
     $sql = "SELECT * FROM customers WHERE shop = :shop ORDER BY total_spent DESC";
     $stmt = $pdo->prepare($sql);
     $stmt->execute(array(':shop' => $shop));

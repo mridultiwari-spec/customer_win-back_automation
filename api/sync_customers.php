@@ -41,6 +41,98 @@ if (!$tokenResult['success']) {
 }
 $access_token = $tokenResult['access_token'];
 
+$segmentation_rules = null;
+$has_custom_rules = false;
+$vip_min_orders = 10;
+$regular_min_orders = 3;
+$vip_min_amount = 5000.00;
+$regular_min_amount = 1000.00;
+$segmentation_type = 'orders';
+
+try {
+    $stmt = $pdo->prepare("SELECT * FROM segmentation_rules WHERE shop = :shop");
+    $stmt->execute(array(':shop' => $shop));
+    $segmentation_rules = $stmt->fetch(PDO::FETCH_ASSOC);
+    
+    if ($segmentation_rules) {
+        $has_custom_rules = true;
+        $vip_min_orders = intval($segmentation_rules['vip_min_orders']);
+        $regular_min_orders = intval($segmentation_rules['regular_min_orders']);
+        $vip_min_amount = floatval($segmentation_rules['vip_min_amount']);
+        $regular_min_amount = floatval($segmentation_rules['regular_min_amount']);
+        $segmentation_type = $segmentation_rules['segmentation_type'];
+        
+        error_log("SYNC: Using custom segmentation rules - Type: {$segmentation_type}, VIP Orders: {$vip_min_orders}, Regular Orders: {$regular_min_orders}, VIP Amount: {$vip_min_amount}, Regular Amount: {$regular_min_amount}");
+    } else {
+        error_log("SYNC: No custom rules found, using static defaults - VIP: 10+ orders, Regular: 3-9 orders, New: 0-2 orders");
+    }
+} catch (Exception $e) {
+    error_log("SYNC: Error loading segmentation rules: " . $e->getMessage());
+}
+
+$has_orders_threshold = ($vip_min_orders > 0 || $regular_min_orders > 0);
+$has_amount_threshold = ($vip_min_amount > 0 || $regular_min_amount > 0);
+
+function getCustomerTypeDynamic($total_orders, $total_spent, $has_orders_threshold, $has_amount_threshold, $vip_min_orders, $regular_min_orders, $vip_min_amount, $regular_min_amount) {
+   
+    if ($has_orders_threshold && !$has_amount_threshold) {
+        if ($total_orders >= $vip_min_orders) {
+            return 'vip';
+        } elseif ($total_orders >= $regular_min_orders) {
+            return 'regular';
+        } else {
+            return 'new';
+        }
+    } 
+    
+    elseif (!$has_orders_threshold && $has_amount_threshold) {
+        if ($total_spent >= $vip_min_amount) {
+            return 'vip';
+        } elseif ($total_spent >= $regular_min_amount) {
+            return 'regular';
+        } else {
+            return 'new';
+        }
+    } 
+    
+    elseif ($has_orders_threshold && $has_amount_threshold) {
+        $order_score = 0;
+        $amount_score = 0;
+        
+        if ($total_orders >= $vip_min_orders) {
+            $order_score = 100;
+        } elseif ($total_orders >= $regular_min_orders) {
+            $order_score = 50;
+        } else {
+            $order_score = 0;
+        }
+        
+        if ($total_spent >= $vip_min_amount) {
+            $amount_score = 100;
+        } elseif ($total_spent >= $regular_min_amount) {
+            $amount_score = 50;
+        } else {
+            $amount_score = 0;
+        }
+        
+        $final_score = ($order_score * 0.5) + ($amount_score * 0.5);
+        
+        if ($final_score >= 75) {
+            return 'vip';
+        } elseif ($final_score >= 25) {
+            return 'regular';
+        } else {
+            return 'new';
+        }
+    }
+    if ($total_orders >= 10) {
+        return 'vip';
+    } elseif ($total_orders >= 3) {
+        return 'regular';
+    } else {
+        return 'new';
+    }
+}
 function getCustomerType($orderCount) {
     if ($orderCount >= 10) {
         return 'vip';
@@ -50,7 +142,6 @@ function getCustomerType($orderCount) {
         return 'new';
     }
 }
-
 function convertShopifyDateToMySQL($shopifyDate) {
     if (empty($shopifyDate)) {
         return null;
@@ -59,7 +150,6 @@ function convertShopifyDateToMySQL($shopifyDate) {
     $date = str_replace('Z', '', $date);
     return $date;
 }
-
 function executeGraphQLQuery($access_token, $shop, $query, $variables = null) {
     $api_version = '2024-01';
     $url = "https://" . $shop . "/admin/api/" . $api_version . "/graphql.json";
@@ -161,6 +251,7 @@ function executeParallelGraphQLRequests($access_token, $shop, $queries_with_vars
     curl_multi_close($mh);
     return $results;
 }
+
 function batchInsertCustomers($pdo, $shop, $customers) {
     if (empty($customers)) {
         return 0;
@@ -208,8 +299,7 @@ function batchInsertCustomers($pdo, $shop, $customers) {
     $stmt->execute($params);
     return $stmt->rowCount();
 }
-
-function saveCustomer($pdo, $shop, $customer) {
+function saveCustomerDynamic($pdo, $shop, $customer, $has_orders_threshold, $has_amount_threshold, $vip_min_orders, $regular_min_orders, $vip_min_amount, $regular_min_amount) {
     $customerId = preg_replace('/^gid:\/\/shopify\/Customer\//', '', $customer['id']);
     
     $email = isset($customer['email']) ? $customer['email'] : null;
@@ -229,8 +319,16 @@ function saveCustomer($pdo, $shop, $customer) {
     if (isset($customer['createdAt'])) {
         $createdAt = convertShopifyDateToMySQL($customer['createdAt']);
     }
-    $customerType = getCustomerType($totalOrders);
-    
+    $customerType = getCustomerTypeDynamic(
+        $totalOrders, 
+        $totalSpent, 
+        $has_orders_threshold, 
+        $has_amount_threshold, 
+        $vip_min_orders, 
+        $regular_min_orders, 
+        $vip_min_amount, 
+        $regular_min_amount
+    );
     return array(
         'customer_id' => $customerId,
         'email' => $email,
@@ -244,7 +342,6 @@ function saveCustomer($pdo, $shop, $customer) {
         'created_at' => $createdAt
     );
 }
-
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     try {
         $startTime = microtime(true);
@@ -256,8 +353,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'saved' => 0,
             'vip' => 0,
             'regular' => 0,
-            'new' => 0
+            'new' => 0,
+            'rules_used' => $has_custom_rules ? 'custom' : 'static'
         );
+        
         $cursors = array();
         $hasNextPage = true;
         $after = null;
@@ -380,13 +479,22 @@ query GetCustomers($first: Int!, $after: String!) {
             usleep(500000);
         }
         
-        error_log("SYNC: Fetched " . $stats['fetched'] . " customers. Now saving to database...");
+        error_log("SYNC: Fetched " . $stats['fetched'] . " customers. Now saving to database using " . ($has_custom_rules ? "custom rules" : "static defaults") . "...");
         $batchInsertSize = 500;
-        $customerBatch = array();
         $customerData = array();
         
         foreach ($allCustomers as $customer) {
-            $customerData[] = saveCustomer($pdo, $shop, $customer);
+            $customerData[] = saveCustomerDynamic(
+                $pdo, 
+                $shop, 
+                $customer, 
+                $has_orders_threshold, 
+                $has_amount_threshold, 
+                $vip_min_orders, 
+                $regular_min_orders, 
+                $vip_min_amount, 
+                $regular_min_amount
+            );
             
             if (count($customerData) >= $batchInsertSize) {
                 $saved = batchInsertCustomers($pdo, $shop, $customerData);
@@ -420,13 +528,16 @@ query GetCustomers($first: Int!, $after: String!) {
         $endTime = microtime(true);
         $duration = round($endTime - $startTime, 2);
         
-        error_log("SYNC: Completed in {$duration} seconds - Fetched: " . $stats['fetched'] . ", Saved: " . $stats['saved']);
+        $rules_message = $has_custom_rules ? "Using custom segmentation rules" : "Using static defaults (10+ orders = VIP, 3-9 orders = Regular)";
+        
+        error_log("SYNC: Completed in {$duration} seconds - Fetched: " . $stats['fetched'] . ", Saved: " . $stats['saved'] . " - " . $rules_message);
         
         echo json_encode(array(
             'success' => true,
-            'message' => "Sync completed successfully in {$duration} seconds!",
+            'message' => "Sync completed successfully in {$duration} seconds! " . $rules_message,
             'stats' => $stats,
-            'duration_seconds' => $duration
+            'duration_seconds' => $duration,
+            'rules_used' => $has_custom_rules ? 'custom' : 'static'
         ));
         
     } catch (Exception $e) {

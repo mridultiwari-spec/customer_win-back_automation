@@ -25,7 +25,6 @@ $pdo = getDatabaseConnection();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $data = json_decode(file_get_contents('php://input'), true);
-    
     $vip_days = isset($data['vip_days']) ? intval($data['vip_days']) : 90;
     $regular_days = isset($data['regular_days']) ? intval($data['regular_days']) : 45;
     $new_days = isset($data['new_days']) ? intval($data['new_days']) : 30;
