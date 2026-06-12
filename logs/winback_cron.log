@@ -1,0 +1,75 @@
+
+[2026-06-05 16:06:18] [INFO] ========== Win-Back Email Test Started ==========
+[2026-06-05 16:06:18] [DEBUG] [INIT] PHP Version: 5.6.40-100+ubuntu24.04.1+deb.sury.org+1
+[2026-06-05 16:06:18] [DEBUG] [INIT] Manual test mode: YES
+[2026-06-05 16:06:18] [DEBUG] [SHOPS] Fetching active shops from database
+[2026-06-05 16:06:18] [INFO] [SHOPS] Found 1 active shop(s)
+[2026-06-05 16:06:18] [INFO] [SHOP] ===== Processing shop: xtremestore-9600.myshopify.com =====
+[2026-06-05 16:06:18] [DEBUG] [SMTP] Getting SMTP configuration for xtremestore-9600.myshopify.com
+[2026-06-05 16:06:18] [DEBUG] [SMTP CHECK] Fetching SMTP settings for shop: xtremestore-9600.myshopify.com
+[2026-06-05 16:06:18] [DEBUG] [SMTP CHECK] Found SMTP settings in database for xtremestore-9600.myshopify.com
+[2026-06-05 16:06:18] [DEBUG] [SMTP CHECK] Host: smtp.gmail.com, Port: 587, Encryption: tls
+[2026-06-05 16:06:18] [DEBUG] [SMTP CHECK] Username: en21cs301472@medicaps.ac.in, From Email: en21cs301472@medicaps.ac.in
+[2026-06-05 16:06:18] [DEBUG] [SMTP CHECK] Password decrypted successfully (length: 16 chars)
+[2026-06-05 16:06:18] [SUCCESS] [SMTP CHECK] SMTP configuration is VERIFIED and ready to use
+[2026-06-05 16:06:18] [SUCCESS] [SMTP] ✅ SMTP configuration verified for xtremestore-9600.myshopify.com
+[2026-06-05 16:06:18] [DEBUG] [SETTINGS] Fetching shop settings for: xtremestore-9600.myshopify.com
+[2026-06-05 16:06:18] [DEBUG] [SETTINGS] VIP threshold: 1 days, Regular: 1 days, New: 1 days
+[2026-06-05 16:06:18] [INFO] [SHOP] Settings loaded - VIP: 1 days, Regular: 1 days, New: 1 days
+[2026-06-05 16:06:18] [DEBUG] [CUSTOMERS] Fetching eligible customers for shop: xtremestore-9600.myshopify.com
+[2026-06-05 16:06:18] [DEBUG] [CUSTOMERS] VIP threshold date: 2026-06-04 16:06:18
+[2026-06-05 16:06:18] [DEBUG] [CUSTOMERS] Regular threshold date: 2026-06-04 16:06:18
+[2026-06-05 16:06:18] [DEBUG] [CUSTOMERS] New threshold date: 2026-06-04 16:06:18
+[2026-06-05 16:06:18] [INFO] [CUSTOMERS] Found 1 eligible customers
+[2026-06-05 16:06:18] [DEBUG] [CUSTOMERS] 0: mridul.tiwari@techinfini.in - Type: vip, Inactive: 4 days
+[2026-06-05 16:06:18] [INFO] [SHOP] Found 1 eligible customers for xtremestore-9600.myshopify.com
+[2026-06-05 16:06:18] [DEBUG] [CUSTOMER] Processing customer: mridul.tiwari@techinfini.in (ID: 4)
+[2026-06-05 16:06:18] [DEBUG] [TEMPLATE] Fetching template for shop: xtremestore-9600.myshopify.com, type: vip
+[2026-06-05 16:06:18] [DEBUG] [TEMPLATE] Template found for vip, enabled: YES
+[2026-06-05 16:06:18] [DEBUG] [TEMPLATE] Template found for vip, preparing email
+[2026-06-05 16:06:18] [DEBUG] [DISCOUNT] Customer type: vip, Discount: 25% OFF
+[2026-06-05 16:06:18] [DEBUG] [TEMPLATE] Replaced template variables for customer: mridul.tiwari@techinfini.in
+[2026-06-05 16:06:18] [DEBUG] [TEMPLATE] Replaced template variables for customer: mridul.tiwari@techinfini.in
+[2026-06-05 16:06:18] [DEBUG] [EMAIL] Sending to: mridul.tiwari@techinfini.in
+[2026-06-05 16:06:18] [DEBUG] [EMAIL] Subject: Exclusive offer to our Vip
+[2026-06-05 16:06:18] [DEBUG] [EMAIL SEND] Preparing to send email to: mridul.tiwari@techinfini.in
+[2026-06-05 16:06:18] [DEBUG] [EMAIL SEND] Subject: Exclusive offer to our Vip
+[2026-06-05 16:06:18] [DEBUG] [EMAIL SEND] From: Xtremestore-9600 <noreply@xtremestore-9600.myshopify.com>
+[2026-06-05 16:06:18] [DEBUG] [EMAIL SEND] Using SMTP Host: smtp.gmail.com:587 (tls)
+[2026-06-05 16:06:18] [DEBUG] [EMAIL SEND] Starting SMTP transmission...
+[2026-06-05 16:06:22] [DEBUG] [SMTP DEBUG] Starting SMTP send to: mridul.tiwari@techinfini.in
+[2026-06-05 16:06:22] [DEBUG] [SMTP DEBUG] Host: smtp.gmail.com, Port: 587, Encryption: tls
+[2026-06-05 16:06:22] [DEBUG] [SMTP DEBUG] From: Customer Win-back <en21cs301472@medicaps.ac.in>
+[2026-06-05 16:06:22] [DEBUG] [SMTP DEBUG] Attempting fsockopen to smtp.gmail.com:587
+[2026-06-05 16:06:22] [DEBUG] [SMTP DEBUG] Socket connection established successfully
+[2026-06-05 16:06:22] [DEBUG] [SMTP DEBUG] Server greeting: 220 smtp.gmail.com ESMTP d9443c01a7336-2c1664950aesm82426125ad.69 - gsmtp
+[2026-06-05 16:06:22] [DEBUG] [SMTP DEBUG] Server greeting OK (220)
+[2026-06-05 16:06:22] [DEBUG] [SMTP DEBUG] EHLO response: 250-smtp.gmail.com at your service, [150.129.146.122]
+250-SIZE 35882577
+250-8BITMIME
+250-STARTTLS
+[2026-06-05 16:06:22] [DEBUG] [SMTP DEBUG] HELO/EHLO successful
+[2026-06-05 16:06:22] [DEBUG] [SMTP DEBUG] Initiating STARTTLS
+[2026-06-05 16:06:22] [DEBUG] [SMTP DEBUG] STARTTLS accepted, enabling encryption
+[2026-06-05 16:06:22] [DEBUG] [SMTP DEBUG] TLS encryption enabled successfully
+[2026-06-05 16:06:22] [DEBUG] [SMTP DEBUG] EHLO after TLS successful
+[2026-06-05 16:06:22] [DEBUG] [SMTP DEBUG] Starting AUTH LOGIN
+[2026-06-05 16:06:22] [DEBUG] [SMTP DEBUG] AUTH LOGIN accepted, sending username
+[2026-06-05 16:06:22] [DEBUG] [SMTP DEBUG] Username accepted, sending password
+[2026-06-05 16:06:22] [DEBUG] [SMTP DEBUG] Authentication successful (235)
+[2026-06-05 16:06:22] [DEBUG] [SMTP DEBUG] Setting MAIL FROM: en21cs301472@medicaps.ac.in
+[2026-06-05 16:06:22] [DEBUG] [SMTP DEBUG] MAIL FROM accepted
+[2026-06-05 16:06:22] [DEBUG] [SMTP DEBUG] Setting RCPT TO: mridul.tiwari@techinfini.in
+[2026-06-05 16:06:22] [DEBUG] [SMTP DEBUG] RCPT TO accepted
+[2026-06-05 16:06:22] [DEBUG] [SMTP DEBUG] Sending DATA command
+[2026-06-05 16:06:22] [DEBUG] [SMTP DEBUG] DATA command accepted, sending email content
+[2026-06-05 16:06:22] [DEBUG] [SMTP DEBUG] Email data accepted by server
+[2026-06-05 16:06:22] [DEBUG] [SMTP DEBUG] Connection closed successfully
+[2026-06-05 16:06:22] [SUCCESS] [EMAIL SEND] ✅ Email sent successfully to: mridul.tiwari@techinfini.in
+[2026-06-05 16:06:22] [DEBUG] [DATABASE] Updating customer 4 email status to: sent
+[2026-06-05 16:06:22] [DEBUG] [DATABASE] Customer 4 status updated successfully
+[2026-06-05 16:06:22] [SUCCESS] [EMAIL] ✅ Sent to: mridul.tiwari@techinfini.in (Type: vip, Inactive: 4 days)
+[2026-06-05 16:06:22] [INFO] [SHOP] Finished processing xtremestore-9600.myshopify.com - Sent: 1, Errors: 0
+[2026-06-05 16:06:22] [INFO] ========== Win-Back Email Test Completed ==========
+[2026-06-05 16:06:22] [INFO] [SUMMARY] Total emails sent: 1
+[2026-06-05 16:06:22] [INFO] [SUMMARY] Total errors: 0
